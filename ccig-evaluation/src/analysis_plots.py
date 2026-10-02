@@ -186,6 +186,7 @@ def analyse_human_results(
             "no_count_correct": 0,
             "complexity": {},
             "family": {},
+            "unreasonable":0,
         },
         "long": {
             "total": 0,
@@ -193,6 +194,7 @@ def analyse_human_results(
             "no_count_correct": 0,
             "complexity": {},
             "family": {},
+            "unreasonable":0,
         },
     }
 
@@ -229,7 +231,7 @@ def analyse_human_results(
 
         # Normal score.
         correct = result["score"] == 1
-
+            
         # ---------------------------------------------------------------------
         # NoCount score
         #
@@ -259,6 +261,8 @@ def analyse_human_results(
         if no_count_correct:
             stats[length]["no_count_correct"] += 1
 
+        if result["unreasonable"] == 1:
+            stats[length]["unreasonable"] += 1
         # ---------------------------------------------------------------------
         # Complexity + family
         # ---------------------------------------------------------------------
@@ -302,6 +306,7 @@ def analyse_human_results(
                 length_stats["correct"],
                 length_stats["total"],
             ),
+            "unreasonable": length_stats["unreasonable"],
             "no_count_correct": length_stats["no_count_correct"],
             "score_no_count": safe_divide(
                 length_stats["no_count_correct"],
@@ -943,6 +948,7 @@ def run_analysis(
         "summary": {
             "short": {
                 "total": human_analysis["short"]["total"],
+                "unreasonable": human_analysis["short"]["unreasonable"],
                 "correct": human_analysis["short"]["correct"],
                 "score": human_analysis["short"]["score"],
                 "no_count_correct": (
@@ -955,6 +961,7 @@ def run_analysis(
 
             "long": {
                 "total": human_analysis["long"]["total"],
+                "unreasonable": human_analysis["long"]["unreasonable"],
                 "correct": human_analysis["long"]["correct"],
                 "score": human_analysis["long"]["score"],
                 "no_count_correct": (

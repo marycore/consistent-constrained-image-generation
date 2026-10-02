@@ -127,7 +127,7 @@ def main() -> None:
             args.soft_tifa_results,
             args.perception_results,
             args.human_results,
-            Path(args.analysis_out) /"analysis.json", 
+            Path(args.analysis_out) /"analysis-1.json", 
         )
     
     if "analysis" in args.method and args.combo == 1:

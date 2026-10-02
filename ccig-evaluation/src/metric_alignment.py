@@ -1634,7 +1634,10 @@ def _get_objects(
             "1": {...}
         }
     """
-
+    if "unreasonable" in result:
+        if result.get('unreasonable') == 1:
+            return []
+    
     objects = result.get(
         "objects",
         [],
@@ -1706,8 +1709,10 @@ def compute_human_perception_alignment(
         int,
     ] = {}
 
+    unreasonable_ids = []
     for result in human_res["results"]:
 
+        
         result_id = int(
             result["id"]
         )
@@ -1720,6 +1725,8 @@ def compute_human_perception_alignment(
             result["score"]
         )
 
+        if result.get('unreasonable') == 1:
+            unreasonable_ids.append((result_id, prompt_field))
         human_by_key[
             (result_id, prompt_field)
         ] = {"score": human_score, "objects": _get_objects(result),}
@@ -1748,6 +1755,10 @@ def compute_human_perception_alignment(
         if perception_score is None:
             continue
 
+        if (result_id, prompt_field) in unreasonable_ids:
+            print('UR:', result_id, prompt_field)
+            print('Objects:', _get_objects(result))
+            
         perception_by_key[
             (result_id, prompt_field)
         ] = {"score": int(perception_score), "objects": _get_objects(result),}

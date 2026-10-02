@@ -87,8 +87,10 @@ def run_human_eval(
                     clingo_program=None,
                     success=False,
                     error='No image generated',
+                    unreasonable=0,
                 ))
 
+    unreasonable = 0
     #items with images generated
     with open(annotation_file, "r") as f:
         file_annotations = json.load(f)
@@ -115,6 +117,7 @@ def run_human_eval(
                     clingo_program=None,
                     success=True,
                     error=None,
+                    unreasonable=0,
                 ))
                 else:#UNSAT
                     results.append(
@@ -133,9 +136,34 @@ def run_human_eval(
                     clingo_program=None,
                     success=True,
                     error=None,
+                    unreasonable=0,
                 ))
                 continue
             
+            #reasonable:- check
+            
+            if not item["reasonable_scene"]: 
+                unreasonable = unreasonable + 1
+                results.append(
+                    HumanResult(
+                    id=item['id'],
+                    prompt_field=item['prompt_field'],
+                    image_path=str(g_item.image_path),
+                    instantiated_rule=g_item.record.instantiated_rule,
+                    dataset_status = g_item.record.status,
+                    predicted_status='UNSAT',
+                    score = 0,
+                    objects = None,
+                    pred_number_of_objects = None,
+                    actual_number_of_objects = g_item.record.number_of_objects,
+                    scene_graph=None,
+                    clingo_program=None,
+                    success=True,
+                    error=None,
+                    unreasonable=1,
+                ))    
+                continue
+
             objects = item['scene_graph']['objects']
             
             
@@ -176,6 +204,7 @@ def run_human_eval(
                     clingo_program=program,
                     success=True,
                     error=None,
+                    unreasonable=0,
                 )
             )
                

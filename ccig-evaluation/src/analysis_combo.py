@@ -127,6 +127,7 @@ def analyse_human_results(
 
     stats = {
         "total": 0,
+        "unreasonable":0,
         "correct": 0,
         "no_count_correct": 0,
     }
@@ -193,12 +194,15 @@ def analyse_human_results(
         if no_count_correct:
             stats["no_count_correct"] += 1
 
+        if result["unreasonable"] == 1:
+            stats["unreasonable"] += 1
     # --------------------------------------------------------------
     # Convert counts to scores.
     # --------------------------------------------------------------
 
     return {
         "total": stats["total"],
+        "unreasonable":stats["unreasonable"],
         "correct": stats["correct"],
         "score": safe_divide(
             stats["correct"],
