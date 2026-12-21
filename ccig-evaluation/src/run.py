@@ -106,7 +106,7 @@ def main() -> None:
             items,
             load_domain(args.domain),
             build_vqa_backend(args.vqa_backend, device=args.device),
-            out_dir / "soft_tifa" / "results-gen.json", args.manifest, args.is_closed_model, args.sat,
+            out_dir / "soft_tifa" / "results-gen.json", args.manifest, args.is_closed_model, args.sat, args.domain,
         )
     if "human-eval" in args.method:
         from src.common.dataset_gen import load_domain

@@ -1,0 +1,12 @@
+# COCO perception (GenEval's code). Install torch, mmcv-full and clip-benchmark first/separately:
+# see src/perception/coco/README.md
+mmdet==2.28.2
+open-clip-torch==2.20.0
+numpy<2
+opencv-python-headless==4.9.0.80
+pandas
+pillow
+scipy
+scikit-learn
+tqdm
+setuptools<70

@@ -20,7 +20,7 @@ class PromptRecord:
     asp_template_file: str
     status: str  # "SAT" | "UNSAT", the ground-truth label for the *original* symbolic scene
     number_of_objects: int
-    # question -> expected answer, from verbalize()'s subqa (see ccig-dataset-gen/src/common/verbalize.py).
+    # question -> expected answer, from verbalize()'s subqa (see ccig-dataset-gen/src/common/verbalize_<domain>.py).
     # Defaults to {} for datasets generated before this field existed.
     subqa: dict[str, str] = field(default_factory=dict)
 

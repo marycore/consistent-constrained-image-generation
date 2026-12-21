@@ -6,6 +6,8 @@ from pathlib import Path
 from ..common.io import write_json
 from ..common.types import MatchedItem, SoftTifaResult
 from .base import VQABackend
+from .generic_questions_clevr import generic_questions as clevr_questions
+from .generic_questions_coco import generic_questions as coco_questions
 from .scoring import score_subqa
 
 import json
@@ -16,6 +18,9 @@ import json
 # be wrong in either direction, not match either bound exactly.
 _COUNT_HEADROOM = 2
 _MIN_MAX_COUNT = 10
+
+# Questions asked about every image, on top of those about its constraint.
+_GENERIC_QUESTIONS = {"clevr": clevr_questions, "coco": coco_questions}
 
 
 def _aggregate(scores: list[float]) -> tuple[float | None, float | None]:
@@ -32,10 +37,11 @@ def _aggregate(scores: list[float]) -> tuple[float | None, float | None]:
 
 
 def run_soft_tifa(
-    items: list[MatchedItem], domain_module, backend: VQABackend, out_path: str | Path, manifest:str|Path, is_closed_model:bool, sat:bool,
+    items: list[MatchedItem], domain_module, backend: VQABackend, out_path: str | Path, manifest:str|Path, is_closed_model:bool, sat:bool, domain: str,
 ) -> None:
     from PIL import Image
 
+    generic_questions = _GENERIC_QUESTIONS[domain]
     results: list[SoftTifaResult] = []
     with open(manifest, "r") as f:
         manifest = [json.loads(line) for line in f if line.strip()]
@@ -58,22 +64,11 @@ def run_soft_tifa(
         subqa = item.record.subqa
         #Add generic subqa 
         if sat:
-            subqa['Is there any shape other than cube, sphere, cylinder?'] = 'no'
-            subqa['Are all objects having one of the following colors: gray, red, blue, green, brown, purple, cyan, yellow'] = 'yes'
-            subqa['State True or False: All objects are either metal or rubber.'] = 'True'
-            subqa['Is the image an empty scene with white background?'] = 'no'
-            subqa['How many objects are in the scene?'] = 'n ='+str(item.record.number_of_objects) 
+            subqa.update(generic_questions(sat, item.record.number_of_objects))
         else:
             print('UNSAT')
-            subqa = {}
-            subqa['Is the image an empty scene with white background?'] = 'yes'
-            subqa['State True or False: There is some object in the image that is either metal or rubber'] = 'False'
-            subqa['State True or False: There is no cube in the image'] = 'True'
-            subqa['State True or False: There is a sphere in the image'] = 'False'
-            subqa['State True or False: There is a cylinder in the image'] = 'False'
-            subqa['How many objects are in the scene?'] = 'n ='+str(0)
-            
-            
+            subqa = generic_questions(sat, item.record.number_of_objects)
+
         try:
             image = Image.open(item.image_path).convert("RGB")
             max_count = max(item.record.number_of_objects + _COUNT_HEADROOM, _MIN_MAX_COUNT)

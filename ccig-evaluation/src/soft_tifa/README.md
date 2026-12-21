@@ -11,6 +11,11 @@ The questions come from `ccig-dataset-gen`'s `verbalize_<domain>.py`, which alre
 `subqa` dict (question → expected answer) for every constraint it verbalizes — that's
 the design decision that makes this module possible, not something invented here.
 
+On top of these, every image gets a few generic questions that do not depend on its constraint,
+such as how many objects the scene has. They differ per domain, because CLEVR's ask about cubes,
+spheres, metal and rubber: see `generic_questions_clevr.py` and `generic_questions_coco.py`.
+Everything else in this module is shared by both domains.
+
 ## Is your dataset ready?
 
 `subqa` is a newer field. Check one record:
@@ -103,9 +108,10 @@ rather than adding a new model to install and validate.)
 | `answer_spec.py` | Parses a `subqa` answer string into a typed spec (`YesNoSpec`, `TrueFalseSpec`, `CountSpec`, `OpenValueSpec`). Pure Python, no model dependency — see its module docstring for the full answer grammar. |
 | `base.py` | `VQABackend` interface: `answer_distribution(image, question, candidates) -> {candidate: probability}`. |
 | `scoring.py` | `score_subqa()` — walks one image's `subqa` dict in order, resolving symbol references as it goes, producing one `SubQAScore` per question. |
+| `generic_questions_<domain>.py` | The questions asked about every image of that domain, for SAT and UNSAT prompts. |
 | `open/qwen2_vl.py`, `closed/gpt4o.py` | The two backends. |
 | `registry.py` | `VQA_REGISTRY` + `build_vqa_backend(name, device=None)`, selected by `--vqa-backend`. |
-| `run.py` | `run_soft_tifa(items, domain_module, backend, out_path)` — per-image scoring, AM/GM aggregation, writes `results.json`. |
+| `run.py` | `run_soft_tifa()` — per-image scoring, AM/GM aggregation, writes `results.json`. |
 
 ## Run
 
