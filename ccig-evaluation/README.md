@@ -50,7 +50,10 @@ cd ccig-evaluation
 # CLIPScore + closed-API judge only
 pip install -r requirements.txt
 
-# adds perception (detectors, CLIP attribute classifiers) + local VLM judge
+# COCO perception uses GenEval's code and needs its own environment:
+# see src/perception/coco/README.md
+
+# adds CLEVR perception (detectors, CLIP attribute classifiers) + local VLM judge
 pip install -r requirements-open.txt
 
 export OPENAI_API_KEY=...   # for the gpt-4o judge backend
@@ -84,7 +87,8 @@ Options:
 - `--limit` — cap the number of images processed
 - `--clip-checkpoint` — required for `clipscore`; CLIP checkpoint pretrained on `--domain`
 - `--judge-backend {gpt-4o,qwen2-vl}` — for `vlm-judge`
-- `--detector {grounding-dino,owlv2}`, `--attribute-classifier {clip-zero-shot}` — for `perception`
+- `--detector {grounding-dino,owlv2}`, `--attribute-classifier {clip-zero-shot}` — for `perception` on CLEVR
+- `--geneval-models` — for `perception` on COCO; folder with GenEval's detector weights
 - `--vqa-backend {gpt-4o,qwen2-vl}` — for `soft-tifa`; needs a dataset with `subqa`
   records (see `src/soft_tifa/README.md` — regenerate via `ccig-dataset-gen` if not)
 - `--device {cuda,cpu}` — default: auto-detect
@@ -94,13 +98,13 @@ Options:
 `outputs/<images-dir-name>/<method>/results.json`, one file per method requested,
 keyed by image `id` (see each submodule's README for exact schema).
 
-## Adding a new perception model
+## Adding a new CLEVR perception model
 
-- **Detector**: subclass `perception.detectors.base.ObjectDetector`, implement
+- **Detector**: subclass `perception.clevr.detectors.base.ObjectDetector`, implement
   `detect(image, class_prompts) -> list[BBox]`, register in
-  `perception/detectors/registry.py`.
-- **Attribute classifier**: subclass `perception.attributes.base.AttributeClassifier`,
+  `perception/clevr/detectors/registry.py`.
+- **Attribute classifier**: subclass `perception.clevr.attributes.base.AttributeClassifier`,
   implement `classify(crop, context=None) -> (label, confidence)`, register in
-  `perception/attributes/registry.py`.
+  `perception/clevr/attributes/registry.py`.
 - **VLM judge backend**: subclass `judge.base.VLMJudge`, implement
   `judge(image, prompt) -> JudgeVerdict`, register in `judge/registry.py`.

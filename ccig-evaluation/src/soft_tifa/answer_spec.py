@@ -1,10 +1,10 @@
 """
-Parse a verbalize.py `subqa` expected-answer string into a typed spec, and score it
+Parse a verbalize_<domain>.py `subqa` expected-answer string into a typed spec, and score it
 against a VQA model's per-candidate probabilities.
 
-Every answer string ccig-dataset-gen's verbalize.py produces falls into exactly one
+Every answer string ccig-dataset-gen's verbalize_<domain>.py produces falls into exactly one
 of four shapes (verified against the full C1-C9 verbalizer -- see
-ccig-dataset-gen/src/common/verbalize.py):
+ccig-dataset-gen/src/common/verbalize_<domain>.py):
 
   "yes" / "no"                     -> YesNoSpec
   "True" / "False"                 -> TrueFalseSpec
@@ -32,7 +32,7 @@ _YES_NO = {"yes", "no"}
 _TRUE_FALSE = {"True", "False"}
 
 # optional single-letter symbol, comparator, then either an integer or another
-# single-letter symbol. Leading/trailing whitespace (verbalize.py isn't fully
+# single-letter symbol. Leading/trailing whitespace (verbalize_<domain>.py isn't fully
 # consistent about it) is tolerated.
 _COUNT_RE = re.compile(
     r"^\s*(?:(?P<lhs>[a-z])\s*)?(?P<op>>=|<=|=|>|<)\s*(?P<rhs>\d+|[a-z])\s*$"

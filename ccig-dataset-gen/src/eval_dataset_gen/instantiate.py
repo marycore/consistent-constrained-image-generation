@@ -131,6 +131,20 @@ def _violates(candidate: Dict[str, str], ineqs: Set[frozenset]) -> bool:
     )
 
 
+def fits_domain(domain: str, rule: str) -> bool:
+    """
+    Whether the domain has enough properties for the rule.
+
+    Rules name no specific property, but some need several different ones on the same object
+    (P1'!=P2', P1'!=P3', ...), which a domain with fewer properties cannot provide.
+    """
+    properties = [p for p in load_domain(domain).PROPERTIES if p != "size"]
+    p_phs = [ph for ph in placeholders(rule)[0] if ph.startswith("P")]
+    ineqs = inequalities(rule)
+    return any(not _violates(dict(zip(p_phs, choice)), ineqs)
+               for choice in itertools.product(properties, repeat=len(p_phs)))
+
+
 # ── Assignment generation ───────────────────────────────────────────────────
 
 def sample_assignment(domain:str, rule: str, rng: random.Random) -> Dict[str, str]:

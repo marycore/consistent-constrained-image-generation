@@ -5,8 +5,8 @@ from pathlib import Path
 
 from src.common.io import match_images_to_prompts
 from src.judge.registry import JUDGE_REGISTRY
-from src.perception.attributes.registry import ATTRIBUTE_REGISTRY
-from src.perception.detectors.registry import DETECTOR_REGISTRY
+from src.perception.clevr.attributes.registry import ATTRIBUTE_REGISTRY
+from src.perception.clevr.detectors.registry import DETECTOR_REGISTRY
 from src.soft_tifa.registry import VQA_REGISTRY
 
 #Example - to get clipscore:
@@ -41,6 +41,7 @@ def main() -> None:
     # perception
     parser.add_argument("--detector", default="grounding-dino", choices=list(DETECTOR_REGISTRY))
     parser.add_argument("--attribute-classifier", default="clip-zero-shot", choices=list(ATTRIBUTE_REGISTRY))
+    parser.add_argument("--geneval-models", default=None, help="COCO: folder with GenEval's detector weights")
     parser.add_argument("--device", default=None, help="'cuda' or 'cpu'; default: auto-detect")
     
     #human_eval
@@ -93,6 +94,7 @@ def main() -> None:
             args.attribute_classifier,
             args.device,
             out_dir / "perception" / "results-gen.json", args.manifest,
+            args.geneval_models,
         )
 
     if "soft-tifa" in args.method:

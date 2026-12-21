@@ -1,81 +1,168 @@
-# Eval Dataset Generation Pipeline
+# Evaluation prompts
 
-Generates a JSONL dataset of ASP constraint instances with natural language descriptions.
-Each record pairs an instantiated ASP rule with short/medium/long NL text and clingo solver output.
-This is the evaluation dataset — see [../finetune_dataset_gen/README.md](../finetune_dataset_gen/README.md)
-for the sibling pipeline that captions existing images instead.
+This pipeline writes prompts for image generation and labels each one:
 
-## Pipeline steps
+- **SAT**: at least one scene satisfies the prompt.
+- **UNSAT**: no scene can satisfy it, because it contradicts itself.
 
-1. **Load** — read an ASP template (`.txt`) from `constraint_templates/`
-2. **Instantiate** — randomly assign primed placeholders (`P1'`, `V1'`, `D1'`, `N'`, …) respecting `!=` constraints in the rule
-3. **Verbalize** — produce short, medium, and long NL descriptions for the constraint, plus a `subqa`
-   dict (question → expected answer) used by `ccig-evaluation`'s `soft-tifa` method
-4. **Solve** — run clingo on the full ASP program (background + instantiated rule), record SAT/UNSAT and grounded models
-5. **Write** — append a JSON record to the output `.jsonl` file
+## How it works
+
+1. Pick a constraint template, such as "every object must have property P = V".
+2. Fill it with random values from the domain: "every object must be red".
+3. Write it in English, in a short, a medium and a long version, with questions for evaluation.
+4. Ask the solver (clingo) whether a scene with 3 to 9 objects can satisfy it.
+5. Save the prompt to the SAT or the UNSAT file.
+
+## Run
+
+Run from the `ccig-dataset-gen` folder:
+
+```bash
+# One SAT prompt per template: 71 prompts, one constraint each
+python -m src.eval_dataset_gen.run --domain coco --samples 1 --output my_prompts
+
+# Only some constraint classes
+python -m src.eval_dataset_gen.run --classes C1 C3 --output my_prompts
+
+# 20 SAT prompts that each combine 3 constraints
+python -m src.eval_dataset_gen.run --combo 3 --samples 20 --output my_prompts
+```
+
+| Option | Meaning | Default |
+|---|---|---|
+| `--domain` | `clevr` or `coco` | `clevr` |
+| `--samples` | SAT prompts per template. With `--combo` above 1: SAT prompts in total | 10 |
+| `--combo` | Constraints per prompt | 1 |
+| `--classes` | Constraint classes to use. Only works with `--combo 1` | all |
+| `--output` | Output **folder** | `data/ccig_eval_dataset` |
+| `--seed` | Random seed; change it to get different prompts | 42 |
+
+**Existing files are overwritten.** Use another `--output` folder to keep earlier results.
+
+`--no_solve`, `--mode` and `--n_objects` are accepted but currently do nothing.
+
+## Output
+
+Two files, `<domain>_<combo>_scenes_SAT.jsonl` and `<domain>_<combo>_scenes_UNSAT.jsonl`. UNSAT
+prompts are the contradictions found while searching for SAT ones, so their number varies.
+
+Each line is one prompt:
+
+```json
+{
+  "id": 1,
+  "domain": "clevr",
+  "complexity_class": ["C1"],
+  "constraint_family": ["1prop"],
+  "prompts": {
+    "short": "A gray object is in the scene.",
+    "medium": "The scene contains at least one gray object.",
+    "long": "Among all objects placed in the scene, at least one must be gray. "
+  },
+  "subqa": {
+    "Does the image contain at least one gray object?": "yes",
+    "How many objects are gray in the image?": "> 0",
+    "State True or False: No object is gray.": "False"
+  },
+  "instantiated_rule": [":- #count { X : object(X), hasProperty(X, color, gray)} = 0."],
+  "asp_template_file": ["C1_1prop.txt"],
+  "status": "SAT",
+  "number_of_objects": 5
+}
+```
+
+The fields in lists have one entry per constraint. `subqa` holds the questions and expected
+answers used by the Soft-TIFA evaluation. `id` restarts at 1 in each file.
+
+## Domains
+
+| | CLEVR | COCO |
+|---|---|---|
+| Properties | shape, color, material, region | shape (the object type), color, region |
+| Relations | left, right, front, behind | left, right, above, below |
+| Realism rules | none | yes |
+
+CLEVR also has sizes, but this pipeline does not use them.
+
+**Regions** are the four quarters of the image:
+
+```
+r0 | r1
+---+---
+r2 | r3
+```
+
+**COCO relations** describe positions in the image, as in GenEval. "Above" means higher in the
+image, not resting on top. Two objects that are too close together may have no relation at all.
+
+**Skipped templates.** 9 of the 71 templates need four different properties, and COCO has three.
+They are skipped for COCO, and other templates of the same class produce extra prompts instead.
+Each class therefore has as many prompts in COCO as in CLEVR.
+
+## Two verbalizers
+
+A verbalizer turns a constraint into English. Each domain has its own, because objects are named
+differently:
+
+- **CLEVR** objects are simple shapes, so every value works as a description of an "object":
+  "a red object", "a cube object".
+- **COCO** objects are real things, so the object type has to be the noun. "A car object" or "an
+  object that is car and orange" is not something people would write.
+
+| Domain | File | Example |
+|---|---|---|
+| CLEVR | `../common/verbalize_clevr.py` | There exists at least one object that is cylinder and cyan in the scene. |
+| COCO | `../common/verbalize_coco.py` | There is an orange car in the scene. |
+
+We keep them in separate files for two reasons:
+
+1. **CLEVR wording must not change.** Existing CLEVR prompts, images, results and fine-tuning
+   captions all depend on it. With separate files, editing COCO cannot affect CLEVR.
+2. **Each file stays simpler.** The sentences are built differently, so one shared file would need
+   two versions of most of them.
+
+Only the wording differs. The constraint templates and the solver are the same for both domains.
+
+Keep in mind:
+
+- When you add a constraint template, add its wording to both files. COCO does not need it if the
+  template uses four different properties.
+- When you compare CLEVR and COCO scores, part of the difference can come from the wording.
+
+## Realistic prompts
+
+"Every elephant is purple" is not a contradiction, but it is not a sensible prompt either. Such
+prompts are **dropped**. They are not labelled UNSAT.
+
+The rules are tables in `../common/domain_coco.py`, which you can edit:
+
+| Table | What it controls |
+|---|---|
+| `ALLOWED_VALUES` | Which colors each object can have |
+| `ALLOWED_RELATIONS` | Which objects a prompt can place above others |
+| `SCENES` | Which objects can appear together |
+| `MAX_COUNT` | How many of an object can appear |
 
 ## Files
 
 | File | Role |
-|------|------|
-| `domain.py` | Property/value/direction domains (derives from `../common/domain_clevr.py`, excluding `material`); background ASP program generator |
-| `instantiate.py` | Template loading, placeholder extraction, valid assignment sampling |
-| `../common/verbalize.py` | NL verbalization (short/medium/long + subqa) for all 9 constraint classes (C1–C9) — shared with `finetune_dataset_gen`, which grounds it against real scenes instead of instantiating it randomly |
-| `solve.py` | Clingo wrapper; scene formatter for grounded answer sets |
-| `run.py` | CLI entry point orchestrating the full pipeline; `--domain` (default `clevr`) tags each output record with which domain's vocabulary was used |
+|---|---|
+| `run.py` | Runs the whole pipeline |
+| `constraint_templates/` | The 71 constraint templates |
+| `instantiate.py` | Fills templates with random values |
+| `domain.py` | Loads a domain and builds its rules for the solver |
+| `realism.py` | Finds prompts that are possible but unrealistic |
+| `solve.py` | Calls clingo |
+| `../common/verbalize_<domain>.py` | Turns constraints into English |
+| `asp_background/background.lp` | Scene rules shared by all domains |
+| `asp_background/background_<domain>.lp` | Extra scene rules for one domain |
+| `asp_background/realism.lp` | Applies the realism tables |
 
-## Run
+## Add a domain
 
-```bash
-cd ccig-dataset-gen
-
-python -m src.eval_dataset_gen.run --classes C1 C2 C3 C4 C5 C6 C7 C8 C9 --samples 1  --output /users/sbsh670/data/ccig_evalData --combo 1 --domain coco
- 
-# Default: 10 random samples per template, 4-object scenes
-python -m src.eval_dataset_gen.run
-
-# Custom number of samples and output path
-python -m src.eval_dataset_gen.run --samples 20 --output ../my_dataset.jsonl
-
-# Restrict to specific constraint classes
-python -m src.eval_dataset_gen.run --classes C1 C3 C8
-
-# Skip clingo solving (NL verbalization only, no SAT/UNSAT)
-python -m src.eval_dataset_gen.run --no_solve
-
-# Tag output records with a domain (default: clevr;)
-python -m src.eval_dataset_gen.run --domain clevr
-
-```
-
-Outputs two files derived from `--output` (default: `../data/ccig_eval_dataset.jsonl`, i.e. the
-repo-root `data/` folder):
-- `ccig_eval_dataset_SAT.jsonl`
-- `ccig_eval_dataset_UNSAT.jsonl`
-
-## Output format
-
-Each line in both files is one JSON record:
-
-```json
-{
-  "id": "C1-1prop-a3f9b2-000",
-  "domain": "clevr",
-  "complexity_class": "C1",
-  "constraint_family": "1prop",
-  "prompts": {
-    "short": "A red object is in the scene.",
-    "medium": "The scene contains at least one red object.",
-    "long": "..."
-  },
-  "subqa": {
-    "Does the image contain at least one red object?": "yes",
-    "How many objects are red in the image?": "> 0",
-    "State True or False: No object is red?": "False"
-  },
-  "instantiated_rule": ":- #count { X : object(X), hasProperty(X, color, red)} = 0.",
-  "asp_template_file": "C1_1prop.txt",
-  "status": "SAT",
-  "number_of_objects": 4
-}
-```
+1. Create `../common/domain_<name>.py`, using `domain_clevr.py` as a model. The realism tables are
+   optional.
+2. If its relations need their own rules, add `asp_background/background_<name>.lp`.
+3. Create `../common/verbalize_<name>.py`. For real-world objects, start from
+   `verbalize_coco.py`.
+4. Add the name to the `--domain` choices in `run.py`.

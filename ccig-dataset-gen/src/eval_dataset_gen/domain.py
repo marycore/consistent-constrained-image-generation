@@ -1,12 +1,12 @@
 """Eval-side property domain and ASP background loader for CCIG scene generation.
 
-PROPERTIES derives from common/domain_clevr.py (single source of truth for what's actually in
-the CCIG scenes) with one deliberate override: "material" is excluded from the ASP constraint
-search space to keep eval-set generation tractable. This is the only place that exclusion is
-encoded -- finetune_dataset_gen uses the full common/domain_clevr.py PROPERTIES, materials
-included.
+The vocabulary comes from common/domain_<domain>.py, minus "size", which is not part of the ASP
+constraint search space. A domain module can also define realism tables (ALLOWED_VALUES,
+ALLOWED_RELATIONS, SCENES, MAX_COUNT -- see common/domain_coco.py); realism_asp() turns them into
+ASP. All of them are optional: CLEVR defines none.
 """
 import importlib
+from functools import lru_cache
 from pathlib import Path
 from typing import Dict, List
 
@@ -18,16 +18,22 @@ def load_domain(domain: str):
     return module
 
 
+def load_verbalizer(domain: str):
+    """Load the module that words the domain's constraints: common/verbalize_<domain>.py."""
+    return importlib.import_module(f"..common.verbalize_{domain}", package=__package__)
+
+
 COUNTS: List[str] = ["1", "2", "3"]
 
-_BACKGROUND_LP = Path(__file__).parent / "asp_background" / "background.lp"
+_ASP_DIR = Path(__file__).parent / "asp_background"
 
 
 def background_asp(domain:str, n_objects: int = 4) -> str:
     """Return the full background ASP program for a scene with n_objects.
 
     Property facts and choice rules are generated from PROPERTIES (single source
-    of truth). Structural rules (layout, relationships, axioms) come from background.lp.
+    of truth). Structural rules (layout, relationships, axioms) come from background.lp
+    (shared by all domains) plus background_<domain>.lp, if that file exists.
     """
     
     domain_module = load_domain(domain)
@@ -47,11 +53,55 @@ def background_asp(domain:str, n_objects: int = 4) -> str:
         lines.append(f"1 {{ hasProperty(X, {prop}, V) : property({prop}, V) }} 1 :- object(X).")
     lines.append("")
 
-    with _BACKGROUND_LP.open("r", encoding="utf-8") as f:
-        for bl in f:
-            bl = bl.strip()
-            # Skip comment lines and comments
-            if not (bl.startswith("%")):
-                lines.append(bl)
+    for name in ("background.lp", f"background_{domain}.lp"):
+        path = _ASP_DIR / name
+        if name != "background.lp" and not path.exists():
+            continue
+        with path.open("r", encoding="utf-8") as f:
+            for bl in f:
+                bl = bl.strip()
+                # Skip comment lines and comments
+                if not (bl.startswith("%")):
+                    lines.append(bl)
 
+    return "\n".join(lines)
+
+
+@lru_cache(maxsize=None)
+def realism_asp(domain: str) -> str:
+    """Return the ASP rules that exclude unrealistic scenes, or "" if the domain defines none.
+
+    Kept separate from background_asp() so that callers can tell a contradictory constraint
+    (unsatisfiable without these rules) from a merely unrealistic one.
+    """
+    module = load_domain(domain)
+    allowed_values = getattr(module, "ALLOWED_VALUES", {})
+    allowed_relations = getattr(module, "ALLOWED_RELATIONS", {})
+    scenes = getattr(module, "SCENES", {})
+    max_count = getattr(module, "MAX_COUNT", {})
+    if not (allowed_values or allowed_relations or scenes or max_count):
+        return ""
+
+    lines = []
+    for (prop, val), others in allowed_values.items():
+        for other, allowed in others.items():
+            lines.append(f"restricts_value({prop}, {val}, {other}).")
+            if allowed:
+                lines.append(f"allowed_value({prop}, {val}, {other}, ({'; '.join(allowed)})).")
+    for (prop, val), relations in allowed_relations.items():
+        for direction, partners in relations.items():
+            lines.append(f"restricts_relation({prop}, {val}, {direction}).")
+            if partners:
+                lines.append(f"allowed_relation({prop}, {val}, {direction}, ({'; '.join(partners)})).")
+    for scene, objects in scenes.items():
+        lines.append(f"scene_type({scene}).")
+        lines.append(f"found_in(({'; '.join(objects)}), {scene}).")
+    for (prop, val), limit in max_count.items():
+        lines.append(f"max_count({prop}, {val}, {limit}).")
+
+    # A rule about a table the domain leaves out would only trigger clingo warnings.
+    lines += [f"#defined {p}." for p in (
+        "restricts_value/3", "allowed_value/4", "restricts_relation/3", "allowed_relation/4",
+        "scene_type/1", "found_in/2", "max_count/3")]
+    lines.append((_ASP_DIR / "realism.lp").read_text(encoding="utf-8"))
     return "\n".join(lines)

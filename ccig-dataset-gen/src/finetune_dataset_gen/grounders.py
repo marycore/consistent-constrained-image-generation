@@ -1,6 +1,6 @@
 """
 Per-class (C1-C9) grounders: find assignments that are TRUE of a given reconstructed scene,
-then render them via common/verbalize.py's existing phrase functions -- the same module
+then render them via common/verbalize_clevr.py's existing phrase functions -- the same module
 eval_dataset_gen uses for its randomly-sampled constraint instances, imported directly here (not
 duplicated) so finetune captions and eval prompts never drift apart in vocabulary/phrasing.
 
@@ -17,7 +17,7 @@ from itertools import combinations
 from typing import Dict, Iterator, List, Optional, Tuple
 
 from ..common import domain_clevr as domain
-from ..common import verbalize
+from ..common import verbalize_clevr as verbalize
 from . import scene_queries as q
 from .scene_queries import Scene
 
@@ -663,7 +663,7 @@ def ground_constraints(
 ) -> List[Dict[str, str]]:
     """
     Find all satisfiable groundings for the requested classes (default: all C1-C9) and render
-    them via verbalize.py. Returns a list of {"class", "variant", "short", "medium", "long"}.
+    them via verbalize_clevr.py. Returns a list of {"class", "variant", "short", "medium", "long"}.
     """
     rng = rng or random.Random()
     classes = classes or list(_GROUNDERS.keys())
@@ -682,9 +682,9 @@ def ground_constraints(
                 try:
                     text = verbalize.verbalize(f"{cls}_{variant}", assignment)
                 except (IndexError, ValueError, UnboundLocalError, TypeError, KeyError):
-                    # Defensive: skip any grounder/verbalize.py assignment mismatch instead of
+                    # Defensive: skip any grounder/verbalize_clevr.py assignment mismatch instead of
                     # crashing the whole compile run. (The one bug we hit this way -- missing
-                    # "N'" unpack on *_relational C8 variants -- is already fixed in verbalize.py;
+                    # "N'" unpack on *_relational C8 variants -- is already fixed in verbalize_clevr.py;
                     # this stays as a safety net against future template/grounder drift.)
                     continue
                 if text is None:

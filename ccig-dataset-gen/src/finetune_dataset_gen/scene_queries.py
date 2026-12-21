@@ -1,7 +1,7 @@
 """
 Scene-query primitives over a reconstructed {"objects": {...}, "relations": [...]} scene
 (see scene_reconstruct.py). Every C1-C9 grounder in grounders.py composes these instead of
-re-implementing scene lookups, mirroring how verbalize.py's phrase helpers (_adj, _obj, _quant,
+re-implementing scene lookups, mirroring how verbalize_clevr.py's phrase helpers (_adj, _obj, _quant,
 ...) compose into every constraint class.
 """
 

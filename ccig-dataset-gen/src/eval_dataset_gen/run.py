@@ -9,23 +9,18 @@ records to two JSONL files — one for SAT, one for UNSAT.
 
 Usage
 -----
-Run as a module from clevr-ccig-dataset-gen/ (needed for the src.common / src.eval_dataset_gen
-package imports to resolve):
+Run as a module from ccig-dataset-gen/ (needed for the package imports to resolve):
 
-# Generate 10 random instances per template (default):
+# 10 SAT prompts per template (default):
     python -m src.eval_dataset_gen.run
 
-# 20 samples per template, 6 scene objects, custom output:
-    python -m src.eval_dataset_gen.run --samples 20 --n_objects 6 --output ccig_eval_dataset
+# 1 SAT prompt per template for COCO, in a custom output folder:
+    python -m src.eval_dataset_gen.run --domain coco --samples 1 --output my_prompts
 
 # Only C1 and C3 templates:
     python -m src.eval_dataset_gen.run --classes C1 C3
 
-# Dry run (verbalize without solving):
-    python -m src.eval_dataset_gen.run --no_solve
-
-# Exhaustive enumeration instead of random sampling:
-    python -m src.eval_dataset_gen.run --mode exhaustive
+See README.md for all options.
 """
 
 import argparse
@@ -35,10 +30,9 @@ import random
 import hashlib
 from pathlib import Path
 from collections import defaultdict
-from .domain import background_asp
-from .instantiate import load_template, sample_assignment, apply_assignment
-from ..common.verbalize import verbalize
-from .solve import solve
+from .domain import background_asp, load_verbalizer
+from .instantiate import load_template, sample_assignment, apply_assignment, fits_domain, placeholders
+from .realism import solve_realistic
 
 
 # ── Defaults ────────────────────────────────────────────────────────────────
@@ -46,11 +40,6 @@ from .solve import solve
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 TEMPLATE_DIR = Path(__file__).resolve().parent / "constraint_templates"
 DEFAULT_OUTPUT = _REPO_ROOT / "data" / "ccig_eval_dataset"
-
-#template files not valid for coco domain
-not_coco = ['C1_4prop_mix_neg', 'C1_4prop', 'C2_4prop_neg', 'C2_4prop',
-            'C3_1propA_3propC', 'C3_2propA_2propC', 'C3_2propA_neg_2propC',
-            'C3_3propA_1propC', 'C3_3propA_1propC_neg']
 
 # ── Record construction ──────────────────────────────────────────────────────
 
@@ -70,7 +59,7 @@ def build_record(
     family = stem.split("_", 1)[1] if "_" in stem else ""
 
     instantiated_rule = apply_assignment(rule_text, assignment)
-    texts = verbalize(stem, assignment)
+    texts = load_verbalizer(domain).verbalize(stem, assignment)
     # verbalize() returns {"short", "medium", "long", "subqa"} -- subqa is a
     # dict[str, str] (question -> expected answer), not a str, so it can't live
     # inside "prompts" (typed dict[str, str] by ccig-evaluation's PromptRecord).
@@ -149,6 +138,28 @@ def _record_id(template_name: str, assignment: dict, idx: int) -> str:
     return f"{stem}-{h}-{idx:03d}"
 
 
+def samples_per_template(domain: str, template_files: list[Path], n_samples: int) -> dict[Path, int]:
+    """
+    How many SAT prompts to generate from each template the domain can instantiate.
+
+    Templates needing more properties than the domain has are left out. Their share goes to the
+    other templates of the same class, those with the most placeholders first, so that every
+    class keeps the same number of prompts in every domain.
+    """
+    rules = {p: load_template(p)[1] for p in template_files}
+    samples = {p: n_samples for p in template_files if fits_domain(domain, rules[p])}
+    skipped = defaultdict(int)
+    for p in template_files:
+        if p not in samples:
+            skipped[p.stem.split("_")[0]] += n_samples
+    for cls, missing in skipped.items():
+        usable = sorted((p for p in samples if p.stem.split("_")[0] == cls),
+                        key=lambda p: -len(placeholders(rules[p])[0]))
+        for i in range(missing if usable else 0):
+            samples[usable[i % len(usable)]] += 1
+    return samples
+
+
 # ── Main pipeline ────────────────────────────────────────────────────────────
 
 def run(
@@ -166,8 +177,9 @@ def run(
     combo: int = 1
 ) -> None:
     rng = random.Random(seed)
+    random.seed(seed)  # scene sizes and combo templates are drawn from the global generator
+    verbalize = load_verbalizer(domain).verbalize
 
-    
     template_files = sorted(
         p for p in template_dir.glob("*.txt")
         if "OLD" not in p.name and p.name != "README.txt"
@@ -178,12 +190,16 @@ def run(
         template_files = [p for p in template_files
                           if any(p.name.startswith(c + "_") for c in classes)]
 
-        if domain=='coco':
-            template_files = [p for p in template_files if p.stem not in not_coco]
-    
     if not template_files:
         print(f"No template files found in {template_dir}", file=sys.stderr)
         sys.exit(1)
+
+    n_found = len(template_files)
+    tpl_samples = samples_per_template(domain, template_files, n_samples)
+    template_files = list(tpl_samples)
+    if len(template_files) < n_found:
+        print(f"Skipping {n_found - len(template_files)} templates that need more properties than "
+              f"'{domain}' has; other templates of the same class fill in.")
 
     class_files = defaultdict(list)
     for p in template_files:
@@ -219,8 +235,8 @@ def run(
                 subqas = []
                 instantiated_rules = []
                 background = background_asp(domain, n_objects)
-                full_program = background
                 cons = 0
+                text = None
                 for tpl_path in selected_templates:
                     cons = cons+1
                     stem = tpl_path.stem
@@ -228,18 +244,23 @@ def run(
                     asgn = sample_assignment(domain, rule_text, rng)
                     instantiated_rule = apply_assignment(domain, rule_text, asgn)
                     text = verbalize(stem, asgn)
+                    if text is None:
+                        break  # no sensible wording for these values
                     prompts['short'] = prompts['short'] + ' Constraint ' + str(cons) + ':' + text['short'] + '\n'
                     prompts['medium'] = prompts['medium'] + ' Constraint ' + str(cons) + ':' + text['medium'] + '\n'
                     prompts['long'] = prompts['long'] + ' Constraint ' + str(cons) + ':' + text['long'] + '\n'
                     subqas.append(text.get('subqa', {}))
                     asgns.append(asgn)
                     instantiated_rules.append(instantiated_rule)
-                    full_program = full_program + instantiated_rule + "\n"
+                if text is None:
+                    continue
 
                 
                 try:
-                    status, raw_models = solve(
-                            full_program,
+                    status, raw_models = solve_realistic(
+                            domain,
+                            background,
+                            instantiated_rules,
                             n_models=n_models,
                             time_limit=time_limit,
                             clingo_bin=clingo_bin,
@@ -264,7 +285,9 @@ def run(
                     record_id = unsat_count
                     total_count+=1
 
-                
+                else:
+                    continue  # UNREALISTIC, TIMEOUT, ERROR: not a usable prompt
+
                 record = build_combo_record(classes, selected_templates, prompts, instantiated_rules, status, record_id, n_objects, domain, subqas=subqas)
                 line = json.dumps(record) + "\n"
 
@@ -294,7 +317,7 @@ def run(
             attempts = 0
             tpl_sat_count = 0
             tpl_unsat_count = 0
-            while (tpl_sat_count<n_samples and attempts<max_attempts):
+            while (tpl_sat_count<tpl_samples[tpl_path] and attempts<max_attempts):
                 
                 attempts  =attempts+1
                 flag = True
@@ -308,11 +331,14 @@ def run(
 
                 instantiated_rule = apply_assignment(domain, rule_text, asgn)
                 background = background_asp(domain, n_objects)
-                full_program = background + instantiated_rule + "\n"
                 text = verbalize(stem, asgn)
+                if text is None:
+                    continue  # no sensible wording for these values
                 try:
-                    status, raw_models = solve(
-                            full_program,
+                    status, raw_models = solve_realistic(
+                            domain,
+                            background,
+                            [instantiated_rule],
                             n_models=n_models,
                             time_limit=time_limit,
                             clingo_bin=clingo_bin,
@@ -338,7 +364,7 @@ def run(
                     record_id = unsat_count
                 else:
                     if verbose:
-                        mark = {"TIMEOUT": "⏱", "UNKNOWN": "?", "ERROR": "!"}.get(status, "?")
+                        mark = {"UNREALISTIC": "~", "TIMEOUT": "⏱", "UNKNOWN": "?", "ERROR": "!"}.get(status, "?")
                         print(f"  [{mark}] skipped ({status})")
                     continue
 
@@ -363,7 +389,7 @@ def run(
                 if verbose:
                     mark = {"SAT": "✓", "UNSAT": "✗"}.get(status, "?")
                     print(f"  [{mark}] {record_id}")
-            if (tpl_sat_count < n_samples):
+            if (tpl_sat_count < tpl_samples[tpl_path]):
                 print('Tried max_attempts =1000 times but could produce:', tpl_sat_count, ' satisfiable and ', tpl_unsat_count, ' unsatisfiable prompts.')
     print(
         f"\nDone. {total_count} records written.\n"
@@ -387,7 +413,7 @@ def _parse_args() -> argparse.Namespace:
                         help="the number of constraints per prompt to be satisfied.")
     parser.add_argument("--template_dir", type=Path, default=TEMPLATE_DIR)
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT,
-                        help="Base output path; _SAT.jsonl and _UNSAT.jsonl are derived from it.")
+                        help="Output folder; existing files for the same domain and combo are overwritten.")
     parser.add_argument("--samples", type=int, default=10)
     parser.add_argument("--n_objects", type=int, default=4)
     parser.add_argument("--mode", choices=["random", "exhaustive"], default="random")

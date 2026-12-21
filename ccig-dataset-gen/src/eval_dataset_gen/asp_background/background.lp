@@ -1,52 +1,32 @@
+% Rules shared by all domains. background_<domain>.lp adds which relations a domain has, and
+% anything that holds only in that domain.
 % NOTE: property value declarations and choice rules are generated from
 % PROPERTIES in domain.py — do not hardcode them here.
 
-% ── Region capacity (at most 3 objects per region) ────────────────────────
-%:- #count { X : object(X), hasProperty(X, region, R) } >= 4, property(region, R).
-
-% ── Region spatial layout (2×2 grid) ─────────────────────────────────────
+% ── Region layout (2×2 grid) ──────────────────────────────────────────────
 % r0=top-left  | r1=top-right
 % r2=bot-left  | r3=bot-right
 right_R(r1, r0). right_R(r3, r0).
 right_R(r1, r2). right_R(r3, r2).
-left_R(R1, R2) :- right_R(R2, R1).
 
-front_R(r2, r0). front_R(r3, r0).
-front_R(r2, r1). front_R(r3, r1).
-behind_R(R1, R2) :- front_R(R2, R1).
+lower_R(r2, r0). lower_R(r3, r0).
+lower_R(r2, r1). lower_R(r3, r1).
 
-% ── Spatial relationships derived from region placement ───────────────────
-hasRelationship(X, Y, left)   :- object(X), object(Y), X != Y,
-    hasProperty(X, region, R1), hasProperty(Y, region, R2), left_R(R1, R2).
-hasRelationship(X, Y, right)  :- object(X), object(Y), X != Y,
-    hasProperty(X, region, R1), hasProperty(Y, region, R2), right_R(R1, R2).
-hasRelationship(X, Y, front)  :- object(X), object(Y), X != Y,
-    hasProperty(X, region, R1), hasProperty(Y, region, R2), front_R(R1, R2).
-hasRelationship(X, Y, behind) :- object(X), object(Y), X != Y,
-    hasProperty(X, region, R1), hasProperty(Y, region, R2), behind_R(R1, R2).
+% ── Properties of every spatial relation ──────────────────────────────────
+opposite(left, right). opposite(front, behind). opposite(above, below).
+opposite(D2, D1) :- opposite(D1, D2).
 
-% Spatial relationships among objects: disjunctive left/right and front/behind
-hasRelationship(X, Y, left); hasRelationship(X, Y, right) :-
-    object(X), object(Y), X != Y,
-    hasProperty(X, region, R1), hasProperty(Y, region, R2).
-hasRelationship(X, Y, front); hasRelationship(X, Y, behind) :-
-    object(X), object(Y), X != Y,
-    hasProperty(X, region, R1), hasProperty(Y, region, R2).
+% A left of B means B right of A
+hasRelationship(Y, X, D2) :- hasRelationship(X, Y, D1), opposite(D1, D2).
 
-% Anti-symmetry
-:- hasRelationship(X1, X2, R), hasRelationship(X2, X1, R), X1 != X2.
+% A left of B rules out B left of A
+:- hasRelationship(X, Y, D), hasRelationship(Y, X, D), X != Y.
 
-% Symmetry
-hasRelationship(X1, X2, left)   :- hasRelationship(X2, X1, right).
-hasRelationship(X1, X2, front)  :- hasRelationship(X2, X1, behind).
-hasRelationship(X1, X2, right)   :- hasRelationship(X2, X1, left).
-hasRelationship(X1, X2, behind)  :- hasRelationship(X2, X1, front).
+% A left of B and B left of C means A left of C
+hasRelationship(X, Z, D) :- hasRelationship(X, Y, D), hasRelationship(Y, Z, D), X != Z.
 
-
-% Transitivity
-hasRelationship(X1, X3, left)   :- hasRelationship(X1, X2, left),
-    hasRelationship(X2, X3, left),   X1 != X2, X2 != X3.
-hasRelationship(X1, X2, left)   :- hasRelationship(X2, X1, right).
-hasRelationship(X1, X3, behind) :- hasRelationship(X1, X2, behind),
-    hasRelationship(X2, X3, behind), X1 != X2, X2 != X3.
-hasRelationship(X1, X2, behind) :- hasRelationship(X2, X1, front).
+% ── Relations ruled out by regions ────────────────────────────────────────
+% An object in the right column (r1, r3) is never left of one in the left column (r0, r2)
+:- hasRelationship(X, Y, left), hasProperty(X, region, R1), hasProperty(Y, region, R2), right_R(R1, R2).
+% An object in the bottom row (r2, r3) is never above one in the top row (r0, r1)
+:- hasRelationship(X, Y, above), hasProperty(X, region, R1), hasProperty(Y, region, R2), lower_R(R1, R2).

@@ -7,7 +7,7 @@ model assigns to the correct answer* — not whether its top guess happens to be
 That's the "soft" part: a model that's 90% confident and correct scores 0.9, not 1.0;
 a model that's 55/45 torn between right and wrong scores 0.55, not a hard win.
 
-The questions come from `ccig-dataset-gen`'s `verbalize.py`, which already produces a
+The questions come from `ccig-dataset-gen`'s `verbalize_<domain>.py`, which already produces a
 `subqa` dict (question → expected answer) for every constraint it verbalizes — that's
 the design decision that makes this module possible, not something invented here.
 
@@ -32,7 +32,7 @@ datasets still run — you just get fewer scored images than you started with, a
 ## How a question gets scored
 
 `answer_spec.py` first classifies each `subqa` answer string into one of four shapes
-(see its module docstring for the full grammar) — every shape `verbalize.py`'s nine
+(see its module docstring for the full grammar) — every shape `verbalize_<domain>.py`'s nine
 constraint classes actually produce, checked against the live verbalizer, not guessed:
 
 | Answer shape | Example | Forced-choice candidates | Score |
@@ -56,7 +56,7 @@ are red?": "c > 0"`), and a later question refers back to it (`"How many are bot
 and cube?": " = c"`) rather than repeating a fixed number. **GenEval2's own benchmark
 has no equivalent of this** -- every question there has one fixed, literal expected
 answer, with no question referring to another's answer. This cross-question linking
-exists only because `verbalize.py`'s `subqa` dicts need it; nothing about how it's
+exists only because `verbalize_<domain>.py`'s `subqa` dicts need it; nothing about how it's
 resolved comes from the paper.
 
 A VQA model can't literally see "c", so `scoring.py` resolves it the direct way:

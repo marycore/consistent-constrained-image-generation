@@ -2,7 +2,15 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .detectors.base import BBox
+
+@dataclass
+class BBox:
+    x0: float
+    y0: float
+    x1: float
+    y1: float  # pixel coordinates, absolute (not normalized)
+    label: str  # the class_prompts text this box matched, e.g. "cube" or "bicycle"
+    score: float
 
 
 @dataclass

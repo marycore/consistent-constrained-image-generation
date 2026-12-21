@@ -3,7 +3,7 @@ Score one image's full `subqa` dict against a VQA backend.
 
 Question order matters: symbols (see answer_spec.py) are resolved against whatever
 was bound by an *earlier* question in the same dict, so this walks `subqa` in
-insertion order (verbalize.py's dicts are always written in the order they must be
+insertion order (verbalize_<domain>.py's dicts are always written in the order they must be
 read -- a defining question before anything that refers back to it) rather than
 sorting or parallelizing across questions.
 """
@@ -24,7 +24,7 @@ def _open_value_candidates(expected: str, domain_module) -> list[str]:
     """The forced-choice candidate set for an open-value question, e.g. "blue" ->
     all 8 CLEVR colors. Falls back to just [expected] (an unavoidably easy,
     degenerate forced choice) if `expected` isn't found in the domain vocabulary --
-    this only happens if a future verbalize.py answer uses a word outside the
+    this only happens if a future verbalize_<domain>.py answer uses a word outside the
     property/direction vocab, and failing soft rather than crashing keeps one
     unexpected value from taking down a whole scoring run.
     """
