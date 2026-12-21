@@ -10,7 +10,6 @@ Vocabulary: objects, colors and relations follow GenEval (https://github.com/djg
 which uses COCO's 80 object classes. Differences:
   - no "person": every object here has a color, which GenEval avoids for people
   - no fruit "orange": "an orange object" would be ambiguous with the color
-  - "gray" added to the colors: elephants and metal objects need it
 
 Realism: these rules are hand-written, not derived from COCO or GenEval. Prompts that only an
 unrealistic scene could satisfy are dropped. eval_dataset_gen/domain.py turns the rules into ASP.
@@ -48,7 +47,7 @@ _OBJECTS: list[str] = list(dict.fromkeys(" ".join(_KINDS.values()).split()))
 
 PROPERTIES: dict[str, list[str]] = {
     "color": ["red", "orange", "yellow", "green", "blue", "purple", "pink",
-              "brown", "black", "white", "gray"],
+              "brown", "black", "white"],
     "shape": _OBJECTS,  # the object category; the evaluators look it up as "shape"
     "region": ["r0", "r1", "r2", "r3"],
 }
@@ -91,16 +90,17 @@ def _expand(names: str) -> list[str]:
 
 
 # ── Colors ──────────────────────────────────────────────────────────────────
-# Objects not listed can have any color.
+# Objects not listed can have any color. Gray is left out because GenEval cannot recognize it,
+# so elephants are brown and there are no gray cats, sinks, etc.
 
 _COLORS: dict[str, str] = {
     # animals
-    "cat": "black white gray orange brown",
-    "dog": "black white gray brown yellow",
-    "horse": "black white brown gray",
-    "sheep": "white black brown gray",
-    "cow": "black white brown gray",
-    "elephant": "gray brown",
+    "cat": "black white orange brown",
+    "dog": "black white brown yellow",
+    "horse": "black white brown",
+    "sheep": "white black brown",
+    "cow": "black white brown",
+    "elephant": "brown",
     "bear": "brown black white",
     "zebra": "black white",
     "giraffe": "brown orange yellow",
@@ -117,13 +117,13 @@ _COLORS: dict[str, str] = {
     "potted_plant": "green red pink purple yellow white orange",
     # objects made in few colors
     "stop_sign": "red",
-    "traffic_light": "yellow black gray green",
-    "tv": "black gray white",
-    "tv_remote": "black gray white",
-    "oven": "white black gray red blue green yellow",
-    "microwave": "white black gray red blue green yellow",
-    "sink": "white gray black brown pink blue green",
-    "toilet": "white gray black brown pink blue green yellow",
+    "traffic_light": "yellow black green",
+    "tv": "black white",
+    "tv_remote": "black white",
+    "oven": "white black red blue green yellow",
+    "microwave": "white black red blue green yellow",
+    "sink": "white black brown pink blue green",
+    "toilet": "white black brown pink blue green yellow",
 }
 
 ALLOWED_VALUES: dict[tuple[str, str], dict[str, list[str]]] = {

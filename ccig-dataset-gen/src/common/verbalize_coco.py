@@ -9,7 +9,7 @@ a list into one phrase, with the object type as the noun:
 
     color=orange, shape=car, region=r0          ->  orange car in r0
     shape=car, not color=red                    ->  car that is not red
-    not color=gray, not shape=computer_keyboard ->  object that is neither gray nor a computer keyboard
+    not color=red, not shape=computer_keyboard  ->  object that is neither red nor a computer keyboard
 
 CLEVR has its own wording in verbalize_clevr.py; see "Two verbalizers" in
 eval_dataset_gen/README.md. Templates that need four different properties are not covered, because
