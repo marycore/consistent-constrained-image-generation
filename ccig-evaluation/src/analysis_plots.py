@@ -186,6 +186,7 @@ def analyse_human_results(
             "no_count_correct": 0,
             "complexity": {},
             "family": {},
+            "unreasonable":0,
         },
         "long": {
             "total": 0,
@@ -193,6 +194,7 @@ def analyse_human_results(
             "no_count_correct": 0,
             "complexity": {},
             "family": {},
+            "unreasonable":0,
         },
     }
 
@@ -229,7 +231,7 @@ def analyse_human_results(
 
         # Normal score.
         correct = result["score"] == 1
-
+            
         # ---------------------------------------------------------------------
         # NoCount score
         #
@@ -259,6 +261,8 @@ def analyse_human_results(
         if no_count_correct:
             stats[length]["no_count_correct"] += 1
 
+        if result["unreasonable"] == 1:
+            stats[length]["unreasonable"] += 1
         # ---------------------------------------------------------------------
         # Complexity + family
         # ---------------------------------------------------------------------
@@ -302,6 +306,7 @@ def analyse_human_results(
                 length_stats["correct"],
                 length_stats["total"],
             ),
+            "unreasonable": length_stats["unreasonable"],
             "no_count_correct": length_stats["no_count_correct"],
             "score_no_count": safe_divide(
                 length_stats["no_count_correct"],
@@ -828,16 +833,28 @@ def run_analysis(
     vlm_judge_res=vlm_judge_res,
     roc_plot_path=roc_vlm_plot,)
 
-    roc_soft_plot = (
+    roc_soft_plot_am = (
     Path(analysis_out).parent
     / "plots"
-    / "soft_roc.png"
+    / "soft_roc_am.png"
     )
     
-    soft_human_alignment = compute_human_soft_alignment(
+    soft_human_alignment_am = compute_human_soft_alignment(
     human_res=human_res,
     soft_tifa_res=tifa_res,
-    roc_plot_path=roc_soft_plot,)
+    roc_plot_path=roc_soft_plot_am, type_score = 'am')
+    
+    roc_soft_plot_gm = (
+    Path(analysis_out).parent
+    / "plots"
+    / "soft_roc_gm.png"
+    )
+    
+    soft_human_alignment_gm = compute_human_soft_alignment(
+    human_res=human_res,
+    soft_tifa_res=tifa_res,
+    roc_plot_path=roc_soft_plot_gm, type_score = 'gm')
+   
     
     roc_perc_plot = (
     Path(analysis_out).parent
@@ -855,8 +872,11 @@ def run_analysis(
     vlm_alignment_out = Path(analysis_out).with_name(
     "vlm_human_alignment.json")
 
-    soft_alignment_out = Path(analysis_out).with_name(
-    "soft_human_alignment.json")
+    soft_alignment_out_am = Path(analysis_out).with_name(
+    "soft_human_alignment_am.json")
+
+    soft_alignment_out_gm = Path(analysis_out).with_name(
+    "soft_human_alignment_gm.json")
 
     perc_alignment_out = Path(analysis_out).with_name(
     "perc_human_alignment.json")
@@ -873,12 +893,18 @@ def run_analysis(
             f,
             indent=4,)
     
-    with open(soft_alignment_out, "w") as f:
+    with open(soft_alignment_out_am, "w") as f:
         json.dump(
-            soft_human_alignment,
+            soft_human_alignment_am,
             f,
             indent=4,)
 
+    with open(soft_alignment_out_gm, "w") as f:
+        json.dump(
+            soft_human_alignment_gm,
+            f,
+            indent=4,)
+    
     with open(perc_alignment_out, "w") as f:
         json.dump(
             perc_human_alignment,
@@ -922,6 +948,7 @@ def run_analysis(
         "summary": {
             "short": {
                 "total": human_analysis["short"]["total"],
+                "unreasonable": human_analysis["short"]["unreasonable"],
                 "correct": human_analysis["short"]["correct"],
                 "score": human_analysis["short"]["score"],
                 "no_count_correct": (
@@ -934,6 +961,7 @@ def run_analysis(
 
             "long": {
                 "total": human_analysis["long"]["total"],
+                "unreasonable": human_analysis["long"]["unreasonable"],
                 "correct": human_analysis["long"]["correct"],
                 "score": human_analysis["long"]["score"],
                 "no_count_correct": (
@@ -951,7 +979,8 @@ def run_analysis(
         "short_long_consistency": consistency,#
         "clip_human_alignment": clip_human_alignment,
         "vlm_human_alignment": vlm_human_alignment,
-        "soft_human_alignment": soft_human_alignment
+        "soft_human_alignment_am": soft_human_alignment_am,
+        "soft_human_alignment_gm": soft_human_alignment_gm,
     }
 
     # =========================================================================

@@ -59,7 +59,6 @@ def main() -> None:
 
     
     args = parser.parse_args()
-    print('args:', args.combo)
     items = match_images_to_prompts(args.images_dir, args.prompts_file)
     if args.limit is not None:
         items = items[: args.limit]
@@ -130,7 +129,7 @@ def main() -> None:
             args.soft_tifa_results,
             args.perception_results,
             args.human_results,
-            Path(args.analysis_out) /"analysis.json", 
+            Path(args.analysis_out) /"analysis-1.json", 
         )
     
     if "analysis" in args.method and args.combo == 1:

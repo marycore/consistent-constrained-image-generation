@@ -136,6 +136,7 @@ class HumanResult:
     clingo_program: str | None
     success: bool
     error: str | None
+    unreasonable: int|None
 
     def to_json(self) -> dict[str, Any]:
         return asdict(self)

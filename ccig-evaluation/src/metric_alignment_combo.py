@@ -731,7 +731,7 @@ def compute_human_vlm_alignment(
 
 def compute_human_soft_alignment(
     human_res: dict[str, Any],
-    soft_tifa_res: dict[str, Any],
+    soft_tifa_res: dict[str, Any], type_score:str,
 ) -> dict[str, Any]:
     """
     Compute alignment between Soft-TIFA scores and human evaluation
@@ -807,7 +807,7 @@ def compute_human_soft_alignment(
             continue
 
         soft_tifa_score = result.get(
-            "score_am"
+            "score_"+str(type_score)
         )
 
         if soft_tifa_score is None:
@@ -1125,6 +1125,10 @@ def _get_objects(
         [],
     )
 
+    if "unreasonable" in result:
+        if result.get('unreasonable') == 1:
+            return []
+    
     if isinstance(objects, list):
         return objects
 
@@ -1207,6 +1211,7 @@ def compute_human_perception_alignment(
         dict[str, Any],
     ] = {}
 
+    unreasonable_ids = []
     for result in human_res["results"]:
 
         result_id = int(result["id"])
@@ -1218,6 +1223,8 @@ def compute_human_perception_alignment(
         if prompt_field != "short":
             continue
 
+        if result.get('unreasonable') == 1:
+            unreasonable_ids.append((result_id, prompt_field))
         human_by_key[
             (result_id, prompt_field)
         ] = {
@@ -1249,6 +1256,10 @@ def compute_human_perception_alignment(
 
         if perception_score is None:
             continue
+
+        if (result_id, prompt_field) in unreasonable_ids:
+            print('UR:', result_id, prompt_field)
+            print('Objects:', _get_objects(result))
 
         perception_by_key[
             (result_id, prompt_field)
