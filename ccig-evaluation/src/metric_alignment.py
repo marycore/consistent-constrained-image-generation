@@ -1734,7 +1734,7 @@ def compute_human_perception_alignment(
     # ==================================================================
     # Perception results lookup
     # ==================================================================
-
+ ##
     perception_by_key: dict[
         tuple[int, str],
         int,
@@ -1750,7 +1750,7 @@ def compute_human_perception_alignment(
             result["prompt_field"]
         ).lower()
 
-        perception_score = result.get("score")
+        perception_score = result.get("score") #conf_score
 
         if perception_score is None:
             continue

@@ -32,6 +32,7 @@ def run_perception(
     perception = build_perception(domain, detector_name, attribute_classifier, device, geneval_models)
 
     results: list[PerceptionResult] = []
+    lambda = 1
     with open(manifest, "r") as f:
         manifest = [json.loads(line) for line in f if line.strip()]
     for item in manifest:
@@ -45,6 +46,7 @@ def run_perception(
                     instantiated_rule=None,
                     dataset_status=None,
                     score = 0,
+                    conf_score = 0,
                     objects = None,
                     scene_graph=None,
                     clingo_program=None,
@@ -67,6 +69,7 @@ def run_perception(
                     instantiated_rule=item.record.instantiated_rule,
                     dataset_status=item.record.status,
                     score = 0,
+                    conf_score = 0, 
                     objects = None,
                     scene_graph= None,
                     clingo_program=None,
@@ -82,6 +85,7 @@ def run_perception(
                     instantiated_rule=item.record.instantiated_rule,
                     dataset_status=item.record.status,
                     score = 1,
+                    conf_score = 1,
                     objects = None,
                     scene_graph= None,
                     clingo_program=None,
@@ -98,6 +102,7 @@ def run_perception(
                     instantiated_rule=item.record.instantiated_rule,
                     dataset_status=item.record.status,
                     score = 0,
+                    conf_score = 0,
                     objects = None,
                     scene_graph= None,
                     clingo_program=None,
@@ -106,6 +111,20 @@ def run_perception(
                 continue
             
             objects = perception.perceive_scene(image, item.image_path)
+            #GM of confidences of each prediction
+            confidences = []
+            for o in objects:
+                confidences.append(o.bbox.score)
+                props_val = o.properties
+                for prop in props_val:
+                    (val, conf_val) = props_val[prop]
+                    confidences.append(conf_val)    
+            
+            log_reliability = sum(math.log(p) if p > 0 else float("-inf") for p in confidences)
+            reliability = math.exp(log_reliability)
+    
+            
+            
             if (len(objects) != item.record.number_of_objects):
                 print('Number of objects do not match')
                 if item.record.status == 'SAT':
@@ -117,6 +136,7 @@ def run_perception(
                     instantiated_rule=item.record.instantiated_rule,
                     dataset_status=item.record.status,
                     score = 0,
+                    conf_score = lambda* (1-reliability)*(1-0),
                     objects = objects,
                     scene_graph= None,
                     clingo_program=None,
@@ -138,6 +158,7 @@ def run_perception(
                 score = 1
             else:
                 score = 0
+            conf_score = reliability*score+lambda*(1-reliability)*(1-score)
             results.append(
                 PerceptionResult(
                     id=item.id,
@@ -146,6 +167,7 @@ def run_perception(
                     instantiated_rule=item.record.instantiated_rule,
                     dataset_status=item.record.status,
                     score = score,
+                    conf_score = conf_score,
                     objects = objects,
                     scene_graph=to_graph_dict(objects, perception.pairwise_relations),
                     clingo_program=program,
@@ -163,6 +185,7 @@ def run_perception(
                     instantiated_rule=item.record.instantiated_rule,
                     dataset_status=item.record.status,
                     score = None,
+                    conf_score = None,
                     objects = None,
                     scene_graph=None,
                     clingo_program=None,

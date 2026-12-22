@@ -79,6 +79,7 @@ class PerceptionResult:
     instantiated_rule: str
     dataset_status: str
     score:int
+    conf_score:float
     objects: list|None
     scene_graph: dict[str, Any] | None
     clingo_program: str | None

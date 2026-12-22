@@ -43,13 +43,13 @@ def _classify_object_properties(
     properties: dict[str, str] = {}
 
     # Shape: emphasize geometry with tighter views.
-    predicted_shape, _ = classifiers["shape"].classify_ensemble(
+    predicted_shape, conf_shape = classifiers["shape"].classify_ensemble(
         [
             views["tight"],
             views["medium"],
         ]
     )
-    properties["shape"] = predicted_shape
+    properties["shape"] = (predicted_shape, conf_shape)
 
     # Color: use multiple views, conditioned on predicted shape.
     # Example competing prompts:
@@ -57,20 +57,20 @@ def _classify_object_properties(
     #   "a blue cube"
     #   "a green cube"
     #   ...
-    predicted_color, _ = classifiers["color"].classify_ensemble([views["tight"],views["medium"],views["wide"],],
+    predicted_color, conf_color = classifiers["color"].classify_ensemble([views["tight"],views["medium"],views["wide"],],
         context=predicted_shape,
     )
-    properties["color"] = predicted_color
+    properties["color"] = (predicted_color, conf_color)
 
     # Material: preserve RGB information because lighting,
     # highlights and reflections can be useful.
-    predicted_material, _ = classifiers["material"].classify_ensemble(
+    predicted_material, conf_material = classifiers["material"].classify_ensemble(
         [
             views["rgb"],
             #views["medium"],
         ]
     )
-    properties["material"] = predicted_material
+    properties["material"] = (predicted_material, conf_material)
 
     # Size: use medium/wide views.
     #predicted_size, _ = classifiers["size"].classify_ensemble(

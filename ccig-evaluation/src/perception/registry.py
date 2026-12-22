@@ -25,7 +25,7 @@ def build_perception(
 
         return ClevrPerception(detector_name, attribute_classifier, device)
     if domain == "coco":
-        from .coco.perception import CocoPerception
-
+        from .coco.perception-gdino import CocoPerception
+        #from .coco.perception-mask2trans import CocoPerception
         return CocoPerception(geneval_models, device)
     raise ValueError(f"No perception for domain '{domain}'")

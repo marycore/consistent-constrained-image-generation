@@ -1,0 +1,141 @@
+"""CLEVR perception: an open-vocabulary detector finds the objects, CLIP names their properties."""
+from __future__ import annotations
+
+from PIL import Image
+
+from ...common.dataset_gen import load_domain
+from ..regions import bbox_center, region_of
+from ..types import DetectedObject
+from .attributes.registry import build_attribute_classifier
+from .crop import make_object_views
+from .detectors.registry import build_detector
+from .relations import pairwise_relations
+
+
+def _build_property_classifiers(domain_module, attribute_classifier: str, device: str | None) -> dict:
+    """One classifier instance per property, built once per run (not per object --
+    reloading a CLIP checkpoint per crop would be prohibitively slow). Properties
+    come from domain_module.PROPERTIES, never hardcoded, so this generalizes to
+    whatever properties a domain defines (e.g. CLEVR's "size", which some
+    constraints reference despite the sibling pipeline's ASP generator excluding it
+    from its own choice rules)."""
+    properties = ["shape", "color"]
+    return {
+        prop: build_attribute_classifier(attribute_classifier, prop, domain_module.PROPERTIES[prop], device)
+        for prop in properties
+    }
+
+
+def _classify_object_properties(
+    views: dict[str, Image.Image],
+    classifiers: dict,
+) -> dict[str, str]:
+    """
+    Classification order for COCO:
+      1. shape
+      2. color conditioned on predicted shape
+      
+    Different attributes use different image views.
+    """
+
+    properties: dict[str, str] = {}
+
+    # Shape: emphasize geometry with tighter views.
+    predicted_shape, conf_shape = classifiers["shape"].classify_ensemble(
+        [
+            views["tight"],
+            views["medium"],
+        ]
+    )
+    properties["shape"] = (predicted_shape, conf_shape)
+
+    # Color: use multiple views, conditioned on predicted shape.
+    # Example competing prompts:
+    #   "a red tie"
+    #   "a blue tie"
+    #   "a green tie"
+    #   ...
+    predicted_color, conf_color = classifiers["color"].classify_ensemble([views["tight"],views["medium"],views["wide"],],
+        context=predicted_shape,
+    )
+    properties["color"] = (predicted_color, conf_color)
+
+    '''
+    # Material: preserve RGB information because lighting,
+    # highlights and reflections can be useful.
+    predicted_material, _ = classifiers["material"].classify_ensemble(
+        [
+            views["rgb"],
+            #views["medium"],
+        ]
+    )
+    properties["material"] = predicted_material
+
+    # Size: use medium/wide views.
+    #predicted_size, _ = classifiers["size"].classify_ensemble(
+    #    [
+    #        views["medium"],
+    #        views["wide"],
+    #    ]
+    #)
+    #properties["size"] = predicted_size
+    '''
+    return properties
+
+def _perceive_scene(
+    image,
+    domain_module,
+    detector,
+    classifiers: dict,
+) -> list[DetectedObject]:
+
+    
+    class_prompts = domain_module.PROPERTIES["shape"]
+
+    boxes = detector.detect(image, class_prompts)
+
+    objects: list[DetectedObject] = []
+
+    for obj_id, bbox in enumerate(boxes):
+
+        # Generate multiple representations of the detected object.
+        views = make_object_views(image, bbox)
+
+        properties = _classify_object_properties(
+            views,
+            classifiers,
+        )
+
+        cx, cy = bbox_center(bbox)
+        region = region_of(
+            cx,
+            cy,
+            image.width,
+            image.height,
+        )
+
+        objects.append(
+            DetectedObject(
+                obj_id=obj_id,
+                bbox=bbox,
+                properties=properties,
+                region=region,
+            )
+        )
+
+    return objects
+
+
+class CocoPerception:
+    """What run.py needs from a domain."""
+
+    def __init__(self, detector_name: str, attribute_classifier: str, device: str | None) -> None:
+        self.detector_name = detector_name
+        self.attribute_classifier = attribute_classifier
+        self.pairwise_relations = pairwise_relations
+        self._domain_module = load_domain("coco")
+        self._detector = build_detector(detector_name, device=device)
+        self._classifiers = _build_property_classifiers(self._domain_module, attribute_classifier, device)
+
+    def perceive_scene(self, image, image_path) -> list[DetectedObject]:
+        return _perceive_scene(image, self._domain_module, self._detector, self._classifiers)

@@ -10,7 +10,7 @@ def build_scene_facts(objects: list[DetectedObject], pairwise_relations) -> str:
     lines = [f"object({obj.obj_id})." for obj in objects]
     for obj in objects:
         for prop, val in obj.properties.items():
-            lines.append(f"hasProperty({obj.obj_id},{prop},{val}).")
+            lines.append(f"hasProperty({obj.obj_id},{prop},{val[0]}).")
         lines.append(f"hasProperty({obj.obj_id},region,{obj.region}).")
 
     regions = {obj.obj_id: obj.region for obj in objects}
