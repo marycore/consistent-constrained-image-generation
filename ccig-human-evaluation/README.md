@@ -33,7 +33,7 @@ open `http://localhost:5001/setup` and fill in the form:
 
 | Field | Example |
 |---|---|
-| Images dir | `data/generated_images/gpt-image-2-low/clevr_1_scenes_SAT` |
+| Images dir | `data/generated_images/clevr/gpt-image-2-low/clevr_1_scenes_SAT` |
 | Prompts file | `data/ccig_eval_dataset/clevr_1_scenes_SAT.jsonl` |
 
 Both must be from the same generation batch. Output location is derived
@@ -46,7 +46,8 @@ matching `ccig_eval_dataset_*.json` prompts/ground-truth file (one JSON
 record per line) that batch was generated from.
 
 **Output:** two JSON files, written to a location derived from the images
-dir (`<model>` = the folder right after `generated_images`) and the prompts
+dir (`<model>` = the folder right after `generated_images/clevr` or
+`generated_images/coco`) and the prompts
 file (`<dataset>` = its filename stem):
 
 ```
@@ -87,7 +88,7 @@ directly, without going through the setup form: three dropdowns in one row --
 
 No prompt, no constraint, no automated-perception comparison, no file paths
 shown anywhere — just the model, the dataset, the image, and the annotation.
-The image itself is always located as `data/generated_images/<model>/
+The image itself is always located as `data/generated_images/<domain>/<model>/
 <dataset>/<id>-<field>.png` from the model/dataset you picked — never from
 the `image_path` stored inside the JSON entry, which is whatever path the
 machine that originally ran perception happened to have (e.g. a local

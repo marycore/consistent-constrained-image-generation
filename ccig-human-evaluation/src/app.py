@@ -6,8 +6,8 @@ images dir + a prompts file, optionally run the perception pipeline once to
 get a starting-point scene graph per image, then annotate by hand in the
 browser. Output locations are derived, not chosen by hand, from the nearest
 "data" ancestor directory of images_dir, plus the model name (the path
-component right after "generated_images") and dataset name (prompts_file's
-stem):
+component right after "generated_images", or after its clevr/ or coco/
+subfolder) and dataset name (prompts_file's stem):
 
     <data>/evaluation/<model>/<dataset>_auto-perception.json
     <data>/evaluation/<model>/<dataset>_human-perception.json
@@ -201,6 +201,11 @@ def _find_data_root(path: Path) -> Path | None:
     return None
 
 
+# generated_images/ is split per domain: generated_images/clevr/<model>/<dataset>/.
+# Without the domain folder (e.g. a bucket uploaded before the split) also works.
+_DOMAIN_FOLDERS = ("clevr", "coco")
+
+
 def _model_name_from_images_dir(images_dir: Path) -> str:
     """The model/batch identifier is the path component right after
     "generated_images", not just images_dir's own folder name -- some batches
@@ -211,6 +216,8 @@ def _model_name_from_images_dir(images_dir: Path) -> str:
     parts = images_dir.parts
     if "generated_images" in parts:
         idx = parts.index("generated_images")
+        if parts[idx + 1 : idx + 2] and parts[idx + 1] in _DOMAIN_FOLDERS:
+            idx += 1
         if idx + 1 < len(parts):
             return parts[idx + 1]
     return images_dir.name
@@ -560,7 +567,7 @@ def api_save_image(image_id: str, field: str):
 # Layout on disk, model and dataset both literal folder/file names, not derived
 # from anything stored inside a JSON entry:
 #   <data>/evaluation/<model>/<dataset>_human-perception.json
-#   <data>/generated_images/<model>/<dataset>/<id>-<field>.png
+#   <data>/generated_images/<domain>/<model>/<dataset>/<id>-<field>.png
 # Deliberately does NOT trust each entry's own "image_path" field to find the
 # image file -- that path was written by whatever machine originally ran
 # perception/saved the annotation, and won't exist as-is in a different
@@ -609,7 +616,11 @@ def _browse_image_path(path: Path, image_id: str, field: str) -> Path:
     the entry's own stored (possibly foreign-environment) image_path field."""
     model = path.parent.name
     dataset = path.stem.removesuffix("_human-perception")
-    return _DATA_ROOT / "generated_images" / model / dataset / f"{image_id}-{field}.png"
+    images = _DATA_ROOT / "generated_images"
+    domain = dataset.split("_")[0]  # clevr_1_scenes_SAT -> clevr
+    if domain in _DOMAIN_FOLDERS and (images / domain).is_dir():
+        images = images / domain
+    return images / model / dataset / f"{image_id}-{field}.png"
 
 
 def _load_browse_file(path: Path) -> dict:

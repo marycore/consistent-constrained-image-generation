@@ -212,24 +212,24 @@ MAX_COUNT: dict[tuple[str, str], int] = {("shape", name): limit for name, limit 
 # ═══ 3. Prompt text ═════════════════════════════════════════════════════════
 
 
-def system_prompt_text(with_background: bool = False) -> str:
-    # with_background asks for a white background. That suits CLEVR renders but contradicts a
-    # realistic photo, so it is ignored here; it is part of the interface shared with CLEVR.
-    regions = "; ".join(f"{r} ({pos})" for r, pos in REGION_LAYOUT.items())
-    categories = ", ".join(LABELS.get(name, name) for name in PROPERTIES["shape"])
-    colors = ", ".join(PROPERTIES["color"])
+# The text placed before every prompt. It deliberately does not list the objects and colors, and does
+# not mention a grid: image models then draw the whole list, as four separate pictures.
+# with_background asks for a white background. That suits CLEVR renders but contradicts a realistic
+# photo, so it is ignored here; it is part of the interface shared with CLEVR.
+
+def system_prompt_text(with_background: bool = False, n_objects: int | None = None) -> str:
+    count = "" if n_objects is None else f" with exactly {n_objects} objects and nothing else"
+    regions = ", ".join(f"{r} means the {pos} part of the photo" for r, pos in REGION_LAYOUT.items())
     return (
-        f"Generate a realistic photo of a plausible everyday scene, divided into 4 regions arranged in a 2x2 grid: {regions}. "
-        f"Each object belongs to one category (one of: {categories}), "
-        f"has a main color (one of: {colors}), "
-        f"and is placed in one of the 4 regions. "
-        f"Left, right, above and below refer to positions in the image. "
-        f"The scene must additionally satisfy the following constraint: "
+        f"A single realistic photo of an everyday scene{count}. "
+        f"In the constraint below, {regions}. "
+        f"Left, right, above and below refer to positions in the photo. "
+        f"The photo must satisfy this constraint: "
     )
 
 
 def scene_setup_text(n_objects: int = 4, with_background: bool = False) -> str:
-    return f"{system_prompt_text(with_background=with_background)} The scene is with {n_objects} objects. "
+    return system_prompt_text(with_background, n_objects)
 
 
 def scene_unsat_text(with_unsat: bool = False) -> str:

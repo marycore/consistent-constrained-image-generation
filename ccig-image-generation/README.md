@@ -113,7 +113,8 @@ python -m src.run --model sd3.5-large --checkpoint ../outputs/checkpoints-finetu
 
 Options:
 - `--prompt-field {short,medium,long}` — which NL description to use as the prompt (default `medium`)
-- `--out` — output root (default `../data/generated_images`, i.e. the repo-root `data/` folder)
+- `--out` — output root. Use `../data/generated_images/clevr` or `../data/generated_images/coco`, so that
+  the images of the two domains stay apart (the default is `../data/generated_images`)
 - `--limit` — cap the number of prompts processed
 - `--dataset` — path to one of the eval-dataset files under `data/ccig_eval_dataset/`
   (the CLI default is stale -- always pass this explicitly)
@@ -121,12 +122,12 @@ Options:
 
 ## Output
 
-Images and a manifest are written to `data/generated_images/<model>[-<variant>]/<dataset>/`,
+Images and a manifest are written to `<out>/<model>[-<variant>]/<dataset>/`,
 where `<variant>` is the checkpoint name (open models) or quality/resolution tier (closed models
 that expose one, e.g. `gpt-image-2-low`) and `<dataset>` is the stem of `--dataset`
 (e.g. `clevr_3_scenes_SAT`):
-- `data/generated_images/<model>[-<variant>]/<dataset>/<prompt_id>-<prompt_field>.png`
-- `data/generated_images/<model>[-<variant>]/<dataset>/manifest.jsonl` — one record per prompt:
+- `<out>/<model>[-<variant>]/<dataset>/<prompt_id>-<prompt_field>.png`
+- `<out>/<model>[-<variant>]/<dataset>/manifest.jsonl` — one record per prompt:
   `id`, `model`, `prompt`, `prompt_field`, `scene_generation_setup`, `image_path`, `success`,
   `error`, `variant`
 
