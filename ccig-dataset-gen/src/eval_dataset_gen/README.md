@@ -114,6 +114,10 @@ are repeated.
 **No realism rules.** Any object can have any color, number and position, so a prompt can ask for a
 purple elephant. UNSAT always means a logical contradiction.
 
+**No always-true prompts.** "At most three cups" cannot fail in a scene with 3 objects. For COCO, the
+solver checks that some scene breaks each rule; if none does, new values are drawn. CLEVR is not
+checked, so that its existing prompts can still be reproduced.
+
 **Skipped templates.** 14 of the 71 templates need three or four different properties, and COCO has
 two. They are skipped for COCO, which leaves 57. Nothing replaces them, so C1, C2 and C3 have fewer
 prompts in COCO than in CLEVR.

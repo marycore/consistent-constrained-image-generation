@@ -28,6 +28,7 @@ import itertools
 import json
 import sys
 import random
+import re
 import hashlib
 from pathlib import Path
 from collections import defaultdict
@@ -159,6 +160,19 @@ def sample_prompt(domain: str, stem: str, rule_text: str, rng: random.Random,
     return asgn, text
 
 
+def is_always_true(background: str, rule: str, time_limit: int, clingo_bin: str) -> bool:
+    """
+    True if no scene can break the rule, e.g. "at most three cups" in a scene with 3 objects.
+
+    ":- body." forbids body. Here it becomes "broken :- body.", and the solver looks for a scene
+    in which something is broken.
+    """
+    breakable = re.sub(r"(^|\.\s*):-", r"\1 broken :-", rule)
+    status, _ = solve(f"{background}\n{breakable}\n:- not broken.\n",
+                      n_models=1, time_limit=time_limit, clingo_bin=clingo_bin)
+    return status == "UNSAT"
+
+
 # ── Main pipeline ────────────────────────────────────────────────────────────
 
 def run(
@@ -252,6 +266,9 @@ def run(
                     instantiated_rules.append(instantiated_rule)
                 if text is None:
                     continue
+                if domain == "coco" and any(is_always_true(background, rule, time_limit, clingo_bin)
+                                            for rule in instantiated_rules):
+                    continue
 
                 
                 try:
@@ -316,6 +333,7 @@ def run(
             attempts = 0
             tpl_sat_count = 0
             tpl_unsat_count = 0
+            rng_states = None
             while (tpl_sat_count<n_samples and attempts<max_attempts):
                 
                 attempts  =attempts+1
@@ -346,7 +364,19 @@ def run(
                     print(f"  Solver error: {e}", file=sys.stderr)
                     status = "ERROR"
 
+                # CLEVR is not checked, so that its existing prompts can still be reproduced.
+                if (status == "SAT" and domain == "coco"
+                        and is_always_true(background, instantiated_rule, time_limit, clingo_bin)):
+                    rng_states = rng_states or (rng.getstate(), random.getstate())
+                    continue
+
                 if status == "SAT":
+                    if rng_states:
+                        # Continue as if the first draw had been kept: replacing one prompt
+                        # does not change the prompts after it.
+                        rng.setstate(rng_states[0])
+                        random.setstate(rng_states[1])
+                        rng_states = None
                     #record_id = _record_id(tpl_path.name, asgn, tpl_sat_count)
                     tpl_sat_count += 1
                     sat_count += 1
