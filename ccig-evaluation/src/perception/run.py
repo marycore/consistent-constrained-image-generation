@@ -8,6 +8,7 @@ from ..common.types import MatchedItem, PerceptionResult
 from .registry import build_perception
 from .scene_graph import build_scene_facts, to_graph_dict
 import json
+import math
 import numpy as np
 
 def is_empty_white_image(image, threshold=245, fraction=0.99):
@@ -32,7 +33,7 @@ def run_perception(
     perception = build_perception(domain, detector_name, attribute_classifier, device, geneval_models)
 
     results: list[PerceptionResult] = []
-    lambda = 1
+    lam = 0  # conf_score of failed images is lam * (1 - reliability); 0 means a failed image gets 0
     with open(manifest, "r") as f:
         manifest = [json.loads(line) for line in f if line.strip()]
     for item in manifest:
@@ -121,7 +122,8 @@ def run_perception(
                     confidences.append(conf_val)    
             
             log_reliability = sum(math.log(p) if p > 0 else float("-inf") for p in confidences)
-            reliability = math.exp(log_reliability)
+            # n-th root of the product; 0 if nothing was detected
+            reliability = math.exp(log_reliability / len(confidences)) if confidences else 0.0
     
             
             
@@ -136,7 +138,7 @@ def run_perception(
                     instantiated_rule=item.record.instantiated_rule,
                     dataset_status=item.record.status,
                     score = 0,
-                    conf_score = lambda* (1-reliability)*(1-0),
+                    conf_score = lam * (1-reliability)*(1-0),
                     objects = objects,
                     scene_graph= None,
                     clingo_program=None,
@@ -158,7 +160,7 @@ def run_perception(
                 score = 1
             else:
                 score = 0
-            conf_score = reliability*score+lambda*(1-reliability)*(1-score)
+            conf_score = reliability*score+lam*(1-reliability)*(1-score)
             results.append(
                 PerceptionResult(
                     id=item.id,

@@ -23,8 +23,11 @@ def _load_domain_module(domain: str):
     return module
 
 
-def scene_setup_text(n_objects: int, domain: str, with_background: bool = False) -> str:
-    return _load_domain_module(domain).scene_setup_text(n_objects, with_background)
+def scene_setup_text(n_objects: int, domain: str, with_background: bool = False,
+                     objects: list[str] | None = None) -> str:
+    """objects: the record's "object_list", for domains whose prompts have one (COCO)."""
+    extra = {"objects": objects} if objects else {}
+    return _load_domain_module(domain).scene_setup_text(n_objects, with_background, **extra)
 
 
 def scene_unsat_text(domain: str, with_unsat: bool = False) -> str:

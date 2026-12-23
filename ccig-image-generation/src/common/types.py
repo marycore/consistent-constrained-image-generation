@@ -12,6 +12,7 @@ class PromptRecord:
     domain: str
     status: str
     complexity_class: str
+    object_list: list[str] | None = None  # object types the prompt may use (COCO only)
 
 
 @dataclass

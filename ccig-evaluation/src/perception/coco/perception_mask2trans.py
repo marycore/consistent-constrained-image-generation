@@ -76,13 +76,15 @@ class CocoPerception:
         for classname, found in detected.items():
             if classname not in self._objects:
                 continue
-            colors = geneval.color_classification(image, found, classname)
+            colors = geneval.color_classification(image, found, classname, with_confidence=True)
             for (box, _mask), color in zip(found, colors):
                 bbox = BBox(*(float(v) for v in box[:4]), classname, float(box[4]))
                 objects.append(DetectedObject(
                     obj_id=len(objects),
                     bbox=bbox,
-                    properties={"shape": self._objects[classname], "color": color},
+                    # (value, confidence) pairs. The type comes from the detector, whose confidence
+                    # is already bbox.score, so it is not counted a second time here.
+                    properties={"shape": (self._objects[classname], 1.0), "color": color},
                     region=region_of(*bbox_center(bbox), image.width, image.height),
                 ))
         ignored = Counter({c: len(f) for c, f in detected.items() if c not in self._objects})

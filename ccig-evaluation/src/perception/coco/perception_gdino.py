@@ -1,4 +1,4 @@
-"""CLEVR perception: an open-vocabulary detector finds the objects, CLIP names their properties."""
+"""COCO perception: an open-vocabulary detector (Grounding DINO or OWLv2) finds the objects, CLIP names their properties."""
 from __future__ import annotations
 
 from PIL import Image

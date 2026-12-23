@@ -87,7 +87,8 @@ def main() -> None:
 
         image_path = out_dir / f"{item.id}-{args.prompt_field}.png"
         setup_text = scene_setup_text(
-            item.number_of_objects, item.domain, with_background=is_closed_model
+            item.number_of_objects, item.domain, with_background=is_closed_model,
+            objects=item.object_list,
         )
         # Closed models get the unsat-handling sentence appended; open models keep the
         # domain module's default (currently off) for now.

@@ -15,9 +15,9 @@ import re
 import itertools
 import random
 from pathlib import Path
-from typing import Dict, List, Tuple, Set
+from typing import Dict, List, Optional, Tuple, Set
 
-from .domain import load_domain, COUNTS
+from .domain import load_domain, eval_properties, COUNTS
 
 
 # ── Regex patterns ─────────────────────────────────────────────────────────
@@ -147,22 +147,19 @@ def fits_domain(domain: str, rule: str) -> bool:
 
 # ── Assignment generation ───────────────────────────────────────────────────
 
-def sample_assignment(domain:str, rule: str, rng: random.Random) -> Dict[str, str]:
+def sample_assignment(domain:str, rule: str, rng: random.Random,
+                      objects: Optional[List[str]] = None) -> Dict[str, str]:
     """
     Sample one valid random assignment for all primed placeholders in rule.
 
     Placeholders are filled in order P → V → D → N, with V placeholders
     depending on their paired P. Explicit != constraints in the rule are enforced.
+    If `objects` is given, only those object types are used.
 
     Raises RuntimeError if a valid assignment cannot be found after many attempts.
     """
-    domain_module = load_domain(domain)
-    # Domain-specific vocabulary
-    _ALL_PROPERTIES = domain_module.PROPERTIES
-    RELATIONS = domain_module.DIRECTIONS
-    
-    PROPERTIES: Dict[str, List[str]] = {k: v for k, v in _ALL_PROPERTIES.items() if k != "size"}
-
+    RELATIONS = load_domain(domain).DIRECTIONS
+    PROPERTIES = eval_properties(domain, objects)
 
     phs, pair_pv = placeholders(rule)
     ineqs = inequalities(rule)

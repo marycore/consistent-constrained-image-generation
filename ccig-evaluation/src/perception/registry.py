@@ -19,13 +19,20 @@ def build_perception(
     device: str | None,
     geneval_models: str | Path | None = None,
 ):
-    """detector_name and attribute_classifier are for CLEVR, geneval_models is for COCO."""
+    """detector_name picks the model: "mask2former" is for COCO only, the others are for both domains.
+    attribute_classifier is not used by mask2former; geneval_models is used only by it."""
     if domain == "clevr":
+        if detector_name == "mask2former":
+            raise ValueError("--detector mask2former is only available for --domain coco")
         from .clevr.perception import ClevrPerception
 
         return ClevrPerception(detector_name, attribute_classifier, device)
     if domain == "coco":
-        from .coco.perception-gdino import CocoPerception
-        #from .coco.perception-mask2trans import CocoPerception
-        return CocoPerception(geneval_models, device)
+        if detector_name == "mask2former":
+            from .coco.perception_mask2trans import CocoPerception
+
+            return CocoPerception(geneval_models, device)
+        from .coco.perception_gdino import CocoPerception
+
+        return CocoPerception(detector_name, attribute_classifier, device)
     raise ValueError(f"No perception for domain '{domain}'")

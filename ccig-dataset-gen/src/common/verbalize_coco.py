@@ -7,18 +7,22 @@ three lengths (short, medium, long) plus the evaluation questions with their exp
 An object is described by a list of conditions, each (property, value, holds). _noun() turns such
 a list into one phrase, with the object type as the noun:
 
-    color=orange, shape=car, region=r0          ->  orange car in r0
+    color=orange, shape=car                     ->  orange car
     shape=car, not color=red                    ->  car that is not red
     not color=red, not shape=computer_keyboard  ->  object that is neither red nor a computer keyboard
+    color=red                                   ->  rejected, see below
+
+Every description must name the object type: "a red car" or "an object that is not a car", never
+"a red object". verbalize() returns None for values that break this, and run.py then draws others.
 
 CLEVR has its own wording in verbalize_clevr.py; see "Two verbalizers" in
-eval_dataset_gen/README.md. Templates that need four different properties are not covered, because
-COCO has only three.
+eval_dataset_gen/README.md. COCO has two properties (color and shape), so templates that need
+three or more different ones are skipped. Wording for some of them is kept but currently unused.
 """
 
 from __future__ import annotations
 
-from .domain_coco import LABELS, PLURALS
+from .domain_coco import DIRECTIONS_INV, LABELS, PLURALS
 
 Condition = tuple[str, str, bool]  # (property, value, holds)
 
@@ -30,6 +34,21 @@ _DIRECTION = {
 }
 _PROPERTY = {"shape": "category"}
 _NUMBER = {"1": "one", "2": "two", "3": "three", "4": "four"}
+
+
+class _NoSensibleWording(Exception):
+    """The values cannot be put into a sensible prompt."""
+
+
+def _require_shape(conditions: list[Condition]) -> None:
+    """Reject descriptions that do not say what the object is.
+
+    A negated type is enough only if nothing else is known: "an object that is not a car" is fine,
+    "a red object that is not a car" is not.
+    """
+    wanted, unwanted = _split(conditions)
+    if not any(prop == "shape" for prop, _, _ in wanted or unwanted):
+        raise _NoSensibleWording
 
 
 # ── Phrases ─────────────────────────────────────────────────────────────────
@@ -49,10 +68,8 @@ def _name(value: str, plural: bool = False) -> str:
 
 
 def _word(condition: Condition, plural: bool = False) -> str:
-    """One value as it follows 'is': 'red', 'in r0', 'a car'."""
+    """One value as it follows 'is': 'red', 'a car'."""
     prop, value, _ = condition
-    if prop == "region":
-        return f"in {value}"
     if prop == "shape":
         return _name(value, True) if plural else _article(_name(value))
     return value
@@ -79,7 +96,8 @@ def _clashes(conditions: list[Condition]) -> bool:
 
 
 def _noun(conditions: list[Condition], plural: bool = False) -> str:
-    """The object without an article: 'orange car in r0 that is not ...'."""
+    """The object without an article: 'orange car that is not ...'."""
+    _require_shape(conditions)
     wanted, unwanted = _split(conditions)
     be = "are" if plural else "is"
     if _clashes(wanted):
@@ -89,8 +107,6 @@ def _noun(conditions: list[Condition], plural: bool = False) -> str:
     values = {prop: value for prop, value, _ in wanted}
     noun = _name(values["shape"], plural) if "shape" in values else ("objects" if plural else "object")
     phrase = f"{values['color']} {noun}" if "color" in values else noun
-    if "region" in values:
-        phrase += f" in {values['region']}"
     if unwanted:
         phrase += f" that {be} {_not(unwanted, plural)}"
     return phrase
@@ -105,7 +121,7 @@ def _a(conditions: list[Condition]) -> str:
 
 
 def _is(conditions: list[Condition]) -> str:
-    """What follows 'is': 'red and in r0', 'a red car in r0', 'red but not in r0'."""
+    """What follows 'is': 'red', 'a red car', 'red but not a car'."""
     wanted, unwanted = _split(conditions)
     if not wanted:
         return _not(unwanted)
@@ -276,6 +292,8 @@ def _c3(variant: str, a: dict) -> dict | None:
     """Every object matching x also matches y."""
     if variant == "1propA_1prop_neg":
         x, y = [_has(a, 1)], [_has(a, 2)]
+        if _clashes(x + y):
+            return None  # "no donut is a dog" is always true
         return dict(
             short=f"There is at least one {_noun(x)}, and no {_noun(x)} is {_is(y)}.",
             medium=f"The scene contains at least one {_noun(x)}. No {_noun(x)} may be {_is(y)}.",
@@ -298,6 +316,10 @@ def _c3(variant: str, a: dict) -> dict | None:
     if sides is None:
         return None
     x, y = sides()
+    if variant == "1propA_1propC" and _clashes(x + y):
+        return None  # "every donut is a dog" is impossible, "every donut is a donut" says nothing
+    if variant == "1propA_neg_1propC" and x[0][:2] == y[0][:2]:
+        return None  # "every object that is not a donut is a donut" is impossible
     subqa = {f"How many {_nouns(x)} are in the image?": "c > 0"}
     if variant == "1propA_2propC":
         first, second = y
@@ -378,6 +400,7 @@ def _c5(variant: str, a: dict) -> dict | None:
 
     if variant == "pair_relA_propC":
         x = [_has(a, 1)]
+        _require_shape(x)
         return dict(
             short=f"At least one object is {d1} another object. "
                   f"Every object that is {d1} another object is {_is(x)}.",
@@ -432,6 +455,8 @@ def _c5(variant: str, a: dict) -> dict | None:
                 f"If {linked}, what is the {_PROPERTY.get(prop, prop)} of {the_y}?": value,
             })
         else:
+            if a["D2'"] in (a["D1'"], DIRECTIONS_INV[a["D1'"]]):
+                return None  # "whenever left, also left" says nothing; "also right" is impossible
             d2 = _dir(a, 2)
             then = f"{the_x} must also be {d2} {the_y}"
             subqa.update({
@@ -667,4 +692,7 @@ def verbalize(template_stem: str, assignment: dict[str, str]) -> dict | None:
     """
     cls, _, variant = template_stem.partition("_")
     handler = _HANDLERS.get(cls)
-    return handler(variant, assignment) if handler else None
+    try:
+        return handler(variant, assignment) if handler else None
+    except _NoSensibleWording:
+        return None

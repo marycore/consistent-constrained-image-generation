@@ -10,10 +10,10 @@ Each domain has its own perception, in its own folder. The rest is shared.
 | Where | What |
 |---|---|
 | `clevr/` | Detector (Grounding DINO or OWLv2), CLIP classifiers, left/right/front/behind |
-| `coco/` | GenEval's detector, color classifier and position rule. See [coco/README.md](coco/README.md) |
+| `coco/` | Two choices: Mask2Former (GenEval's code) or Grounding DINO with CLIP. **How to run each: [coco/README.md](coco/README.md)** |
 | this folder | Everything shared: the loop over images, regions, scene graph, clingo check, scoring |
 
-`registry.py` picks the folder from `--domain`. The rest of this page describes the shared steps and
+`registry.py` picks the folder from `--domain` and the model from `--detector`. The rest of this page describes the shared steps and
 the CLEVR models.
 
 Entry point: `run_perception()` in `run.py`, called once per `--method perception` run
@@ -57,8 +57,9 @@ run_perception()                                        run.py
   │     -> ClevrPerception                                 clevr/perception.py
   │          detector: GroundingDino | Owlv2               clevr/detectors/
   │          one CLIP classifier per property              clevr/attributes/
-  │     -> CocoPerception                                  coco/perception.py
-  │          GenEval's detector and CLIP                   coco/geneval/
+  │     -> CocoPerception, one of:
+  │          Mask2Former and CLIP (GenEval)                coco/perception_mask2trans.py
+  │          Grounding DINO | Owlv2 and CLIP               coco/perception_gdino.py
   │
   └─ for each MatchedItem (image + its PromptRecord):
         │
@@ -66,8 +67,9 @@ run_perception()                                        run.py
         │      perception.perceive_scene(image, image_path)
         │      CLEVR: detect boxes, crop each one, then       clevr/perception.py
         │             classify shape -> color -> material     clevr/crop.py
-        │      COCO:  GenEval's detector gives the type,      coco/perception.py
-        │             GenEval's CLIP step gives the color
+        │      COCO:  mask2former: the detector gives the     coco/perception_mask2trans.py
+        │             type, CLIP the color
+        │             grounding-dino: CLIP gives both         coco/perception_gdino.py
         │      region_of(cx, cy, W, H) -> "r0".."r3"          regions.py
         │      => one DetectedObject per object               types.py
         │
@@ -75,7 +77,7 @@ run_perception()                                        run.py
         │      CLEVR: left/right/front/behind                 clevr/relations.py
         │             (compares the box centers)
         │      COCO:  left/right/above/below                  coco/relations.py
-        │             (GenEval's rule: near-ties give none)
+        │             (compares the box centers)
         │
         ├─ 5. BUILD ASP FACTS                                scene_graph.py
         │      build_scene_facts(objects)

@@ -5,8 +5,7 @@
 % two (left and above), or none (centers too close). There is no depth: "above" means higher
 % in the image, not on top of or physically higher.
 %
-% Regions only rule relations out (see background.lp); they never guarantee one, because the
-% shift may be too small.
+% COCO has no regions, so the region rules in background.lp have no effect here.
 
 { hasRelationship(X, Y, left) } :- object(X), object(Y), X != Y.
 { hasRelationship(X, Y, above) } :- object(X), object(Y), X != Y.

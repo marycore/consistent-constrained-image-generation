@@ -20,7 +20,7 @@ The files in `src/common/` define what prompts can talk about and how they are w
 | File | Contents |
 |---|---|
 | `domain_clevr.py` | CLEVR objects, properties and relations |
-| `domain_coco.py` | COCO objects, properties and relations, plus the rules that keep scenes realistic |
+| `domain_coco.py` | COCO objects, properties and relations |
 | `verbalize_clevr.py` | Turns CLEVR constraints into English, for both pipelines |
 | `verbalize_coco.py` | Turns COCO constraints into English |
 

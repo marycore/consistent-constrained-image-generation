@@ -23,6 +23,7 @@ class PromptRecord:
     # question -> expected answer, from verbalize()'s subqa (see ccig-dataset-gen/src/common/verbalize_<domain>.py).
     # Defaults to {} for datasets generated before this field existed.
     subqa: dict[str, str] = field(default_factory=dict)
+    object_list: list[str] | None = None  # object types the prompt may use (COCO only)
 
 
 @dataclass

@@ -1,6 +1,6 @@
 """ASP facts for a human-annotated COCO image.
 
-Uses the same relations as COCO perception (GenEval's position rule), so that the human and the
+Uses the same relations as COCO perception, so that the human and the
 automatic evaluation of an image differ only in the objects, not in how relations are defined.
 """
 from __future__ import annotations
@@ -16,7 +16,7 @@ def build_scene_facts_human(objects: dict) -> str:
         DetectedObject(
             obj_id=obj,
             bbox=BBox(*props["bbox"][:4], props["shape"], 1.0),
-            properties={"color": props["color"], "shape": props["shape"]},
+            properties={"color": (props["color"], 1.0), "shape": (props["shape"], 1.0)},
             region=props["region"],
         )
         for obj, props in objects.items()

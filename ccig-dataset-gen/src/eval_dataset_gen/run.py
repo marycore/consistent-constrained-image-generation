@@ -24,15 +24,16 @@ See README.md for all options.
 """
 
 import argparse
+import itertools
 import json
 import sys
 import random
 import hashlib
 from pathlib import Path
 from collections import defaultdict
-from .domain import background_asp, load_verbalizer
-from .instantiate import load_template, sample_assignment, apply_assignment, fits_domain, placeholders
-from .realism import solve_realistic
+from .domain import background_asp, load_verbalizer, sample_object_list
+from .instantiate import load_template, sample_assignment, apply_assignment, fits_domain
+from .solve import solve
 
 
 # ── Defaults ────────────────────────────────────────────────────────────────
@@ -89,6 +90,7 @@ def build_combo_record(
     n_objects: int = 4,
     domain: str = "clevr",
     subqas: list[dict[str, str]] | None = None,
+    object_list: list[str] | None = None,
 ) -> dict:
 
     name_files = []
@@ -117,7 +119,7 @@ def build_combo_record(
                 key = f"Constraint {i}: {question}" if multi else question
                 subqa[key] = answer
 
-    return {
+    record = {
         "id": record_id,
         "domain": domain,
         "complexity_class": complexity_classes,
@@ -129,6 +131,9 @@ def build_combo_record(
         "status": status,
         "number_of_objects": n_objects,
     }
+    if object_list:
+        record["object_list"] = object_list  # the object types this prompt may use
+    return record
 
 
 def _record_id(template_name: str, assignment: dict, idx: int) -> str:
@@ -138,26 +143,20 @@ def _record_id(template_name: str, assignment: dict, idx: int) -> str:
     return f"{stem}-{h}-{idx:03d}"
 
 
-def samples_per_template(domain: str, template_files: list[Path], n_samples: int) -> dict[Path, int]:
+def sample_prompt(domain: str, stem: str, rule_text: str, rng: random.Random,
+                  object_list: list[str] | None) -> tuple[dict[str, str], dict | None]:
     """
-    How many SAT prompts to generate from each template the domain can instantiate.
+    Fill a template with random values and word it: (assignment, texts).
 
-    Templates needing more properties than the domain has are left out. Their share goes to the
-    other templates of the same class, those with the most placeholders first, so that every
-    class keeps the same number of prompts in every domain.
+    Values without a sensible wording are drawn again. The texts are None if no draw had one.
     """
-    rules = {p: load_template(p)[1] for p in template_files}
-    samples = {p: n_samples for p in template_files if fits_domain(domain, rules[p])}
-    skipped = defaultdict(int)
-    for p in template_files:
-        if p not in samples:
-            skipped[p.stem.split("_")[0]] += n_samples
-    for cls, missing in skipped.items():
-        usable = sorted((p for p in samples if p.stem.split("_")[0] == cls),
-                        key=lambda p: -len(placeholders(rules[p])[0]))
-        for i in range(missing if usable else 0):
-            samples[usable[i % len(usable)]] += 1
-    return samples
+    verbalize = load_verbalizer(domain).verbalize
+    for _ in range(500):
+        asgn = sample_assignment(domain, rule_text, rng, object_list)
+        text = verbalize(stem, asgn)
+        if text is not None:
+            break
+    return asgn, text
 
 
 # ── Main pipeline ────────────────────────────────────────────────────────────
@@ -174,11 +173,11 @@ def run(
     seed: int,
     verbose: bool,
     domain: str = "clevr",
-    combo: int = 1
+    combo: int = 1,
+    rounds: int = 1,
 ) -> None:
     rng = random.Random(seed)
     random.seed(seed)  # scene sizes and combo templates are drawn from the global generator
-    verbalize = load_verbalizer(domain).verbalize
 
     template_files = sorted(
         p for p in template_dir.glob("*.txt")
@@ -195,11 +194,10 @@ def run(
         sys.exit(1)
 
     n_found = len(template_files)
-    tpl_samples = samples_per_template(domain, template_files, n_samples)
-    template_files = list(tpl_samples)
+    template_files = [p for p in template_files if fits_domain(domain, load_template(p)[1])]
     if len(template_files) < n_found:
         print(f"Skipping {n_found - len(template_files)} templates that need more properties than "
-              f"'{domain}' has; other templates of the same class fill in.")
+              f"'{domain}' has; {len(template_files)} remain.")
 
     class_files = defaultdict(list)
     for p in template_files:
@@ -234,16 +232,16 @@ def run(
                 prompts = {'short': '', 'medium': '', 'long': ''}
                 subqas = []
                 instantiated_rules = []
-                background = background_asp(domain, n_objects)
+                object_list = sample_object_list(domain, rng)
+                background = background_asp(domain, n_objects, object_list)
                 cons = 0
                 text = None
                 for tpl_path in selected_templates:
                     cons = cons+1
                     stem = tpl_path.stem
                     _, rule_text = load_template(tpl_path)
-                    asgn = sample_assignment(domain, rule_text, rng)
+                    asgn, text = sample_prompt(domain, stem, rule_text, rng, object_list)
                     instantiated_rule = apply_assignment(domain, rule_text, asgn)
-                    text = verbalize(stem, asgn)
                     if text is None:
                         break  # no sensible wording for these values
                     prompts['short'] = prompts['short'] + ' Constraint ' + str(cons) + ':' + text['short'] + '\n'
@@ -257,10 +255,8 @@ def run(
 
                 
                 try:
-                    status, raw_models = solve_realistic(
-                            domain,
-                            background,
-                            instantiated_rules,
+                    status, raw_models = solve(
+                            background + "".join(rule + "\n" for rule in instantiated_rules),
                             n_models=n_models,
                             time_limit=time_limit,
                             clingo_bin=clingo_bin,
@@ -286,9 +282,9 @@ def run(
                     total_count+=1
 
                 else:
-                    continue  # UNREALISTIC, TIMEOUT, ERROR: not a usable prompt
+                    continue  # TIMEOUT, ERROR: not a usable prompt
 
-                record = build_combo_record(classes, selected_templates, prompts, instantiated_rules, status, record_id, n_objects, domain, subqas=subqas)
+                record = build_combo_record(classes, selected_templates, prompts, instantiated_rules, status, record_id, n_objects, domain, subqas=subqas, object_list=object_list)
                 line = json.dumps(record) + "\n"
 
                 if status == "SAT":
@@ -300,7 +296,10 @@ def run(
                 print('Tried max_attempts =2000 times but could produce:', sat_count, ' satisfiable and ', unsat_count, ' unsatisfiable prompts.')
         
         
-        for tpl_path in template_files: #for each template of that class - generate 5 sat plus 2 unsat per file
+        # One round goes through all templates once. Rounds are written one after the other, so the
+        # first round is a complete dataset by itself.
+        used = defaultdict(list)  # template -> values of its SAT prompts, so rounds do not repeat them
+        for round_no, tpl_path in itertools.product(range(1, rounds + 1), template_files):
             if combo>1: 
                 break
             if verbose:
@@ -317,28 +316,28 @@ def run(
             attempts = 0
             tpl_sat_count = 0
             tpl_unsat_count = 0
-            while (tpl_sat_count<tpl_samples[tpl_path] and attempts<max_attempts):
+            while (tpl_sat_count<n_samples and attempts<max_attempts):
                 
                 attempts  =attempts+1
                 flag = True
                 n_objects = random.randint(3, 9)
+                object_list = sample_object_list(domain, rng)
                 while (flag):
-                    asgn = sample_assignment(domain, rule_text, rng) #generate an assignment for the rule class - rule_text
-                    if (asgn, n_objects) not in history_asgn:
-                        history_asgn.append((asgn, n_objects))
+                    asgn, text = sample_prompt(domain, stem, rule_text, rng, object_list) #generate an assignment for the rule class - rule_text
+                    if (asgn, n_objects, object_list) not in history_asgn:
+                        history_asgn.append((asgn, n_objects, object_list))
                         flag  = False
 
 
                 instantiated_rule = apply_assignment(domain, rule_text, asgn)
-                background = background_asp(domain, n_objects)
-                text = verbalize(stem, asgn)
+                background = background_asp(domain, n_objects, object_list)
                 if text is None:
                     continue  # no sensible wording for these values
+                if rounds > 1 and asgn in used[stem]:
+                    continue
                 try:
-                    status, raw_models = solve_realistic(
-                            domain,
-                            background,
-                            [instantiated_rule],
+                    status, raw_models = solve(
+                            background + instantiated_rule + "\n",
                             n_models=n_models,
                             time_limit=time_limit,
                             clingo_bin=clingo_bin,
@@ -351,6 +350,7 @@ def run(
                     #record_id = _record_id(tpl_path.name, asgn, tpl_sat_count)
                     tpl_sat_count += 1
                     sat_count += 1
+                    used[stem].append(asgn)
                     record_id = sat_count
                     #for r_m in raw_models:
                     #    scene = format_scene(r_m)
@@ -364,7 +364,7 @@ def run(
                     record_id = unsat_count
                 else:
                     if verbose:
-                        mark = {"UNREALISTIC": "~", "TIMEOUT": "⏱", "UNKNOWN": "?", "ERROR": "!"}.get(status, "?")
+                        mark = {"TIMEOUT": "⏱", "UNKNOWN": "?", "ERROR": "!"}.get(status, "?")
                         print(f"  [{mark}] skipped ({status})")
                     continue
 
@@ -376,8 +376,10 @@ def run(
                 prompts_only = {k: text[k] for k in ("short", "medium", "long")}
                 record = build_combo_record(
                     [cls], [tpl_path], prompts_only, [instantiated_rule], status, record_id,
-                    n_objects, domain, subqas=[text.get("subqa", {})],
+                    n_objects, domain, subqas=[text.get("subqa", {})], object_list=object_list,
                 )
+                if rounds > 1:
+                    record["round"] = round_no
 
                 line = json.dumps(record) + "\n"
 
@@ -389,7 +391,7 @@ def run(
                 if verbose:
                     mark = {"SAT": "✓", "UNSAT": "✗"}.get(status, "?")
                     print(f"  [{mark}] {record_id}")
-            if (tpl_sat_count < tpl_samples[tpl_path]):
+            if (tpl_sat_count < n_samples):
                 print('Tried max_attempts =1000 times but could produce:', tpl_sat_count, ' satisfiable and ', tpl_unsat_count, ' unsatisfiable prompts.')
     print(
         f"\nDone. {total_count} records written.\n"
@@ -415,6 +417,9 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT,
                         help="Output folder; existing files for the same domain and combo are overwritten.")
     parser.add_argument("--samples", type=int, default=10)
+    parser.add_argument("--rounds", type=int, default=1,
+                        help="Repeat the pass over all templates, writing --samples SAT prompts per "
+                             "template each time. Only used with --combo 1.")
     parser.add_argument("--n_objects", type=int, default=4)
     parser.add_argument("--mode", choices=["random", "exhaustive"], default="random")
     parser.add_argument("--classes", nargs="+", metavar="C1")
@@ -442,4 +447,5 @@ if __name__ == "__main__":
         verbose=args.verbose,
         domain=args.domain,
         combo = args.combo,
+        rounds=args.rounds,
     )

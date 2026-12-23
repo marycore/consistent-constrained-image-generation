@@ -69,7 +69,7 @@ def run_clipscore(items: list[MatchedItem], domain: str, checkpoint: str, out_pa
             image = Image.open(item.image_path).convert("RGB")
             image_input = preprocess(image).unsqueeze(0).to(device)
             # to study 
-            setup_text = scene_setup_text(item.record.number_of_objects, item.record.domain, with_background=is_closed_model)
+            setup_text = scene_setup_text(item.record.number_of_objects, item.record.domain, with_background=is_closed_model, objects=item.record.object_list)
             unsat_text = scene_unsat_text(item.record.domain, with_unsat=is_closed_model)
             text = "A photo depicts an image where: " + setup_text+ item.prompt_text + unsat_text
             try:

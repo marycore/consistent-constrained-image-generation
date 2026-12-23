@@ -39,7 +39,8 @@ def main() -> None:
     parser.add_argument("--sat",action="store_true",)
 
     # perception
-    parser.add_argument("--detector", default="grounding-dino", choices=list(DETECTOR_REGISTRY))
+    parser.add_argument("--detector", default="grounding-dino", choices=[*DETECTOR_REGISTRY, "mask2former"],
+                        help="mask2former: COCO only, needs --geneval-models")
     parser.add_argument("--attribute-classifier", default="clip-zero-shot", choices=list(ATTRIBUTE_REGISTRY))
     parser.add_argument("--geneval-models", default=None, help="COCO: folder with GenEval's detector weights")
     parser.add_argument("--device", default=None, help="'cuda' or 'cpu'; default: auto-detect")

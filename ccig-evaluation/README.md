@@ -50,10 +50,10 @@ cd ccig-evaluation
 # CLIPScore + closed-API judge only
 pip install -r requirements.txt
 
-# COCO perception uses GenEval's code and needs its own environment:
-# see src/perception/coco/README.md
+# COCO perception has two models. Mask2Former needs its own environment:
+# see src/perception/coco/README.md for how to install and run each
 
-# adds CLEVR perception (detectors, CLIP attribute classifiers) + local VLM judge
+# adds CLEVR perception and COCO perception with Grounding DINO (detectors, CLIP attribute classifiers) + local VLM judge
 pip install -r requirements-open.txt
 
 export OPENAI_API_KEY=...   # for the gpt-4o judge backend
@@ -87,8 +87,9 @@ Options:
 - `--limit` — cap the number of images processed
 - `--clip-checkpoint` — required for `clipscore`; CLIP checkpoint pretrained on `--domain`
 - `--judge-backend {gpt-4o,qwen2-vl}` — for `vlm-judge`
-- `--detector {grounding-dino,owlv2}`, `--attribute-classifier {clip-zero-shot}` — for `perception` on CLEVR
-- `--geneval-models` — for `perception` on COCO; folder with GenEval's detector weights
+- `--detector {grounding-dino,owlv2,mask2former}` — for `perception`; `mask2former` is for COCO only
+- `--attribute-classifier {clip-zero-shot}` — for `perception`, except with `mask2former`
+- `--geneval-models` — for `--detector mask2former`; folder with the detector weights
 - `--vqa-backend {gpt-4o,qwen2-vl}` — for `soft-tifa`; needs a dataset with `subqa`
   records (see `src/soft_tifa/README.md` — regenerate via `ccig-dataset-gen` if not)
 - `--device {cuda,cpu}` — default: auto-detect

@@ -18,8 +18,11 @@ This pipeline writes prompts for image generation and labels each one:
 Run from the `ccig-dataset-gen` folder:
 
 ```bash
-# One SAT prompt per template: 71 prompts, one constraint each
+# One SAT prompt per usable template: 57 prompts for COCO, one constraint each
 python -m src.eval_dataset_gen.run --domain coco --samples 1 --output my_prompts
+
+# The same in 5 rounds: 57 prompts per round, so the first 57 lines are a complete set
+python -m src.eval_dataset_gen.run --domain coco --samples 1 --rounds 5 --output my_prompts
 
 # Only some constraint classes
 python -m src.eval_dataset_gen.run --classes C1 C3 --output my_prompts
@@ -31,7 +34,8 @@ python -m src.eval_dataset_gen.run --combo 3 --samples 20 --output my_prompts
 | Option | Meaning | Default |
 |---|---|---|
 | `--domain` | `clevr` or `coco` | `clevr` |
-| `--samples` | SAT prompts per template. With `--combo` above 1: SAT prompts in total | 10 |
+| `--samples` | SAT prompts per usable template. With `--combo` above 1: SAT prompts in total | 10 |
+| `--rounds` | Complete passes over all templates, written one after the other. Only works with `--combo 1` | 1 |
 | `--combo` | Constraints per prompt | 1 |
 | `--classes` | Constraint classes to use. Only works with `--combo 1` | all |
 | `--output` | Output **folder** | `data/ccig_eval_dataset` |
@@ -71,20 +75,22 @@ Each line is one prompt:
 }
 ```
 
-The fields in lists have one entry per constraint. `subqa` holds the questions and expected
+COCO records also have `object_list`, the 10 objects the prompt may use. With `--rounds` above 1,
+records have `round`, the round they belong to.
+
+The other fields in lists have one entry per constraint. `subqa` holds the questions and expected
 answers used by the Soft-TIFA evaluation. `id` restarts at 1 in each file.
 
 ## Domains
 
 | | CLEVR | COCO |
 |---|---|---|
-| Properties | shape, color, material, region | shape (the object type), color, region |
+| Properties | shape, color, material, region | shape (the object type), color |
 | Relations | left, right, front, behind | left, right, above, below |
-| Realism rules | none | yes |
 
 CLEVR also has sizes, but this pipeline does not use them.
 
-**Regions** are the four quarters of the image:
+**Regions** (CLEVR only) are the four quarters of the image:
 
 ```
 r0 | r1
@@ -95,9 +101,22 @@ r2 | r3
 **COCO relations** describe positions in the image, as in GenEval. "Above" means higher in the
 image, not resting on top. Two objects that are too close together may have no relation at all.
 
-**Skipped templates.** 9 of the 71 templates need four different properties, and COCO has three.
-They are skipped for COCO, and other templates of the same class produce extra prompts instead.
-Each class therefore has as many prompts in COCO as in CLEVR.
+**Object lists.** COCO has 78 objects, too many to name in a prompt. Each COCO prompt therefore draws
+10 of them at random (`OBJECT_LIST_SIZE` in `../common/domain_coco.py`), and both its constraint and
+the solver use only those. The list is saved in the record as `object_list`. The text placed before
+the prompt during image generation and evaluation names these objects and the possible colors.
+
+**Every object is named.** COCO prompts always say what an object is: "a car" or "a red car", never
+"a red object". Where a template has one property per object, that property is therefore the shape.
+Negated descriptions name the shape too: "an object that is not a car". Draws that break this rule
+are repeated.
+
+**No realism rules.** Any object can have any color, number and position, so a prompt can ask for a
+purple elephant. UNSAT always means a logical contradiction.
+
+**Skipped templates.** 14 of the 71 templates need three or four different properties, and COCO has
+two. They are skipped for COCO, which leaves 57. Nothing replaces them, so C1, C2 and C3 have fewer
+prompts in COCO than in CLEVR.
 
 ## Two verbalizers
 
@@ -126,22 +145,8 @@ Only the wording differs. The constraint templates and the solver are the same f
 Keep in mind:
 
 - When you add a constraint template, add its wording to both files. COCO does not need it if the
-  template uses four different properties.
+  template uses more than two different properties.
 - When you compare CLEVR and COCO scores, part of the difference can come from the wording.
-
-## Realistic prompts
-
-"Every elephant is purple" is not a contradiction, but it is not a sensible prompt either. Such
-prompts are **dropped**. They are not labelled UNSAT.
-
-The rules are tables in `../common/domain_coco.py`, which you can edit:
-
-| Table | What it controls |
-|---|---|
-| `ALLOWED_VALUES` | Which colors each object can have |
-| `ALLOWED_RELATIONS` | Which objects a prompt can place above others |
-| `SCENES` | Which objects can appear together |
-| `MAX_COUNT` | How many of an object can appear |
 
 ## Files
 
@@ -151,17 +156,14 @@ The rules are tables in `../common/domain_coco.py`, which you can edit:
 | `constraint_templates/` | The 71 constraint templates |
 | `instantiate.py` | Fills templates with random values |
 | `domain.py` | Loads a domain and builds its rules for the solver |
-| `realism.py` | Finds prompts that are possible but unrealistic |
 | `solve.py` | Calls clingo |
 | `../common/verbalize_<domain>.py` | Turns constraints into English |
 | `asp_background/background.lp` | Scene rules shared by all domains |
 | `asp_background/background_<domain>.lp` | Extra scene rules for one domain |
-| `asp_background/realism.lp` | Applies the realism tables |
 
 ## Add a domain
 
-1. Create `../common/domain_<name>.py`, using `domain_clevr.py` as a model. The realism tables are
-   optional.
+1. Create `../common/domain_<name>.py`, using `domain_clevr.py` as a model.
 2. If its relations need their own rules, add `asp_background/background_<name>.lp`.
 3. Create `../common/verbalize_<name>.py`. For real-world objects, start from
    `verbalize_coco.py`.

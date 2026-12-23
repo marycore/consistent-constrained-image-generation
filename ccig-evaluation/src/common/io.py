@@ -50,6 +50,7 @@ def load_prompt_records(prompts_file: str | Path) -> dict[str, PromptRecord]:
                 # .get(): absent on datasets generated before the subqa field existed --
                 # those just can't be scored by --method soft-tifa (see its README).
                 subqa=rec.get("subqa", {}),
+                object_list=rec.get("object_list"),
             )
     return records
 

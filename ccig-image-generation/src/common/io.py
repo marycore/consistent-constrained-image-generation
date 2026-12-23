@@ -22,6 +22,7 @@ def load_prompts(path: str | Path, prompt_field: str = "medium") -> Iterator[Pro
                 domain=rec["domain"],
                 status=rec["status"],
                 complexity_class=rec["complexity_class"],
+                object_list=rec.get("object_list"),
             )
 
 

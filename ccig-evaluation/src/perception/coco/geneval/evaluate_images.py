@@ -115,7 +115,8 @@ class ImageCrops(torch.utils.data.Dataset):
         return (transform(image), 0)
 
 
-def color_classification(image, bboxes, classname):
+# CCIG: with_confidence also returns the probability of each color.
+def color_classification(image, bboxes, classname, with_confidence=False):
     if classname not in COLOR_CLASSIFIERS:
         COLOR_CLASSIFIERS[classname] = zsc.zero_shot_classifier(
             clip_model, tokenizer, COLORS,
@@ -133,6 +134,9 @@ def color_classification(image, bboxes, classname):
     )
     with torch.no_grad():
         pred, _ = zsc.run_classification(clip_model, clf, dataloader, DEVICE)
+        if with_confidence:
+            confidences, indices = pred.softmax(1).max(1)
+            return [(COLORS[i], c) for i, c in zip(indices.tolist(), confidences.tolist())]
         return [COLORS[index.item()] for index in pred.argmax(1)]
 
 

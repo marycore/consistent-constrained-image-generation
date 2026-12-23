@@ -1,16 +1,12 @@
 from __future__ import annotations
 
+from ..regions import bbox_center
 from ..types import DetectedObject
-from .geneval import evaluate_images as geneval
-
-geneval.POSITION_THRESHOLD = 0.1  # GenEval's default
-
-_DIRECTION = {"left of": "left", "right of": "right", "above": "above", "below": "below"}
 
 
 def pairwise_relations(objects: list[DetectedObject]) -> list[tuple[int, int, str]]:
-    """objects: from bb. Returns (from_id, to_id, direction) for every
-    ordered pair whose regions are related by the background.lp adjacency table."""
+    """Compares the box centers. Returns (from_id, to_id, direction) for every ordered pair.
+    y grows downwards in an image, so the object with the smaller y is above the other."""
     relations: list[tuple[int, int, str]] = []
     for obj1 in objects:
         id_a = obj1.obj_id
@@ -24,11 +20,18 @@ def pairwise_relations(objects: list[DetectedObject]) -> list[tuple[int, int, st
                 relations.append((id_a, id_b, "left"))
                 relations.append((id_b, id_a, "right"))
             if c1_y<c2_y:
-                relations.append((id_a, id_b, "below"))
-                relations.append((id_b, id_a, "above"))
+                relations.append((id_a, id_b, "above"))
+                relations.append((id_b, id_a, "below"))
     return relations
 
 '''
+# Alternative, not used: GenEval's position rule, which gives no relation for near-ties.
+from .geneval import evaluate_images as geneval
+
+geneval.POSITION_THRESHOLD = 0.1  # GenEval's default
+
+_DIRECTION = {"left of": "left", "right of": "right", "above": "above", "below": "below"}
+
 def pairwise_relations(objects: list[DetectedObject]) -> list[tuple[int, int, str]]:
     """GenEval's relative_position() for every ordered pair. Returns (from_id, to_id, direction).
     A pair can have two relations (e.g. left and above), one, or none."""
