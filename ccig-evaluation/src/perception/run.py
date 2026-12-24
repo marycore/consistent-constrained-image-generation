@@ -33,7 +33,7 @@ def run_perception(
     perception = build_perception(domain, detector_name, attribute_classifier, device, geneval_models)
 
     results: list[PerceptionResult] = []
-    lam = 0  # conf_score of failed images is lam * (1 - reliability); 0 means a failed image gets 0
+    lam = 0.5 #test with different values
     with open(manifest, "r") as f:
         manifest = [json.loads(line) for line in f if line.strip()]
     for item in manifest:
