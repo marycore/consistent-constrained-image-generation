@@ -72,14 +72,12 @@ PLURALS: dict[str, str] = {
 # The text placed before every prompt. Like CLEVR's, it names the possible values, but only
 # the objects drawn for this prompt (its "object_list"). Image models tend to draw a whole list, so the
 # text says that not everything on it has to appear.
-# with_background asks for a white background. That suits CLEVR renders but contradicts a
-# photo, so it is ignored here; it is part of the interface shared with CLEVR.
 
 def _values(names: list[str]) -> str:
     return ", ".join(LABELS.get(name, name) for name in names)
 
 
-def system_prompt_text(with_background: bool = False, n_objects: int | None = None,
+def system_prompt_text(n_objects: int | None = None,
                        objects: list[str] | None = None) -> str:
     count = "" if n_objects is None else f" with exactly {n_objects} objects and nothing else"
     vocabulary = ""
@@ -100,12 +98,9 @@ def system_prompt_text(with_background: bool = False, n_objects: int | None = No
     )
 
 
-def scene_setup_text(n_objects: int = 4, with_background: bool = False,
-                     objects: list[str] | None = None) -> str:
-    return system_prompt_text(with_background, n_objects, objects)
+def scene_setup_text(n_objects: int = 4, objects: list[str] | None = None) -> str:
+    return system_prompt_text(n_objects, objects)
 
 
-def scene_unsat_text(with_unsat: bool = False) -> str:
-    if with_unsat:
-        return " If the scene description is invalid or contains a contradiction, generate an empty scene with white background."
-    return ""
+def scene_unsat_text() -> str:
+    return " If the scene description is invalid or contains a contradiction, generate an empty scene with white background."

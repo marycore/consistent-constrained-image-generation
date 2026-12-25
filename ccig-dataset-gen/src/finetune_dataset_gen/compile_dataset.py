@@ -150,7 +150,7 @@ def compile_dataset(
     rng = random.Random(seed)
     out_records = []
 
-    gen_prompt = system_prompt_text()
+    gen_prompt = system_prompt_text(with_background=False)
     # Load the CLEVR scenes JSON file
     with scenes_path.open("r", encoding="utf-8") as f:
         data = json.load(f)

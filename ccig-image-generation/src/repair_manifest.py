@@ -98,7 +98,6 @@ def repair_manifest(
     manifest lost track of it, rather than generation never having happened), that's treated
     as recovered without calling the API again -- see "[recovered]" in the printed output.
     """
-    is_closed_model = model_name in CLOSED_MODEL_REGISTRY
     if model_name in OPEN_MODEL_REGISTRY:
         model = build_open_model(model_name, checkpoint=checkpoint)
     else:
@@ -154,10 +153,9 @@ def repair_manifest(
 
             image_path = out_dir / f"{item.id}-{field}.png"
             setup_text = scene_setup_text(
-                item.number_of_objects, item.domain, with_background=is_closed_model,
-                objects=item.object_list,
+                item.number_of_objects, item.domain, objects=item.object_list,
             )
-            unsat_text = scene_unsat_text(item.domain, with_unsat=is_closed_model)
+            unsat_text = scene_unsat_text(item.domain)
 
             # The manifest row is missing/bad, but the image itself may still be on disk --
             # e.g. an earlier manifest write got clobbered, not generation never happening.

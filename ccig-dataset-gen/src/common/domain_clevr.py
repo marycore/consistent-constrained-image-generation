@@ -35,7 +35,7 @@ REGION_LAYOUT: dict[str, str] = {
     "r3": "bottom-right",
 }
 
-def system_prompt_text(with_background=False) -> str:
+def system_prompt_text(with_background: bool = True) -> str:
     colors = ", ".join(PROPERTIES["color"])
     shapes = ", ".join(PROPERTIES["shape"])
     sizes = ", ".join(PROPERTIES["size"])
@@ -53,11 +53,8 @@ def system_prompt_text(with_background=False) -> str:
     )
 
 
-def scene_setup_text(n_objects: int = 4, with_background: bool = False) -> str:
-    return (f"{system_prompt_text(with_background=with_background)} The scene is with {n_objects} objects. ")
+def scene_setup_text(n_objects: int = 4) -> str:
+    return (f"{system_prompt_text()} The scene is with {n_objects} objects. ")
 
-def scene_unsat_text(with_unsat: bool = False) -> str:
-    if with_unsat:
-        return (f" If the scene desciption is invalid or contains a contradiction, generate an empty scene with white background.")
-    else:
-        return ""
+def scene_unsat_text() -> str:
+    return " If the scene desciption is invalid or contains a contradiction, generate an empty scene with white background."
