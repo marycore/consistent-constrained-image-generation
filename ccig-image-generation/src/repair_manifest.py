@@ -178,7 +178,7 @@ def repair_manifest(
             reason = "missing" if row is None else f"error={row.get('error')!r}"
             print(f"[retry]  {item.id}-{field} ({reason})")
 
-            full_prompt = f"{setup_text} {item.text}{unsat_text}"
+            full_prompt = f"{setup_text}{item.text}{unsat_text}"
             try:
                 image = model.generate(full_prompt)
                 image.save(image_path)

@@ -43,6 +43,8 @@ def main() -> None:
                         help="mask2former: COCO only, needs --geneval-models")
     parser.add_argument("--attribute-classifier", default="clip-zero-shot", choices=list(ATTRIBUTE_REGISTRY))
     parser.add_argument("--geneval-models", default=None, help="COCO: folder with GenEval's detector weights")
+    parser.add_argument("--all-object-types", action="store_true",
+                        help="COCO with Grounding DINO: choose the type among all object types, not only the 10 in the prompt")
     parser.add_argument("--device", default=None, help="'cuda' or 'cpu'; default: auto-detect")
     
     #human_eval
@@ -95,6 +97,7 @@ def main() -> None:
             args.device,
             out_dir / "perception" / "results-gen.json", args.manifest,
             args.geneval_models,
+            use_object_list=not args.all_object_types,
         )
 
     if "soft-tifa" in args.method:

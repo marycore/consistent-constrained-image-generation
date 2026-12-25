@@ -138,5 +138,5 @@ class ClevrPerception:
         self._detector = build_detector(detector_name, device=device)
         self._classifiers = _build_property_classifiers(self._domain_module, attribute_classifier, device)
 
-    def perceive_scene(self, image, image_path) -> list[DetectedObject]:
+    def perceive_scene(self, image, image_path, object_list=None) -> list[DetectedObject]:
         return _perceive_scene(image, self._domain_module, self._detector, self._classifiers)

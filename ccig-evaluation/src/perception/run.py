@@ -27,6 +27,7 @@ def run_perception(
     out_path: str | Path,
     manifest:str|Path, 
     geneval_models: str | Path | None = None,
+    use_object_list: bool = True,
 ) -> None:
     from PIL import Image
 
@@ -111,7 +112,8 @@ def run_perception(
                     error='not a white image', ))
                 continue
             
-            objects = perception.perceive_scene(image, item.image_path)
+            objects = perception.perceive_scene(
+                image, item.image_path, item.record.object_list if use_object_list else None)
             #GM of confidences of each prediction
             confidences = []
             for o in objects:

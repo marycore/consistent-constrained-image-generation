@@ -18,10 +18,10 @@ This pipeline writes prompts for image generation and labels each one:
 Run from the `ccig-dataset-gen` folder:
 
 ```bash
-# One SAT prompt per usable template: 57 prompts for COCO, one constraint each
+# One SAT prompt per template: 71 prompts for COCO, one constraint each
 python -m src.eval_dataset_gen.run --domain coco --samples 1 --output my_prompts
 
-# The same in 5 rounds: 57 prompts per round, so the first 57 lines are a complete set
+# The same in 5 rounds: 71 prompts per round, so the first 71 lines are a complete set
 python -m src.eval_dataset_gen.run --domain coco --samples 1 --rounds 5 --output my_prompts
 
 # Only some constraint classes
@@ -85,7 +85,7 @@ answers used by the Soft-TIFA evaluation. `id` restarts at 1 in each file.
 
 | | CLEVR | COCO |
 |---|---|---|
-| Properties | shape, color, material, region | shape (the object type), color |
+| Properties | shape, color, material, region | shape (the object type), color, material, pattern |
 | Relations | left, right, front, behind | left, right, above, below |
 
 CLEVR also has sizes, but this pipeline does not use them.
@@ -101,10 +101,14 @@ r2 | r3
 **COCO relations** describe positions in the image, as in GenEval. "Above" means higher in the
 image, not resting on top. Two objects that are too close together may have no relation at all.
 
-**Object lists.** COCO has 78 objects, too many to name in a prompt. Each COCO prompt therefore draws
+**COCO values.** Material is wooden, metal or stone; pattern is plain, striped or polka-dotted. Stripes and
+dots are always white, so white is not a color an object can have. The reasons for these lists are in
+`../common/domain_coco.py`.
+
+**Object lists.** COCO has 76 objects, too many to name in a prompt. Each COCO prompt therefore draws
 10 of them at random (`OBJECT_LIST_SIZE` in `../common/domain_coco.py`), and both its constraint and
 the solver use only those. The list is saved in the record as `object_list`. The text placed before
-the prompt during image generation and evaluation names these objects and the possible colors.
+the prompt during image generation and evaluation names these objects and the possible colors, materials and patterns.
 
 **Every object is named.** COCO prompts always say what an object is: "a car" or "a red car", never
 "a red object". Where a template has one property per object, that property is therefore the shape.
@@ -118,9 +122,8 @@ purple elephant. UNSAT always means a logical contradiction.
 solver checks that some scene breaks each rule; if none does, new values are drawn. CLEVR is not
 checked, so that its existing prompts can still be reproduced.
 
-**Skipped templates.** 14 of the 71 templates need three or four different properties, and COCO has
-two. They are skipped for COCO, which leaves 57. Nothing replaces them, so C1, C2 and C3 have fewer
-prompts in COCO than in CLEVR.
+**Templates.** Some templates need up to four different properties. A domain with fewer would skip them.
+COCO has four, so it uses all 71.
 
 ## Two verbalizers
 
@@ -148,8 +151,7 @@ Only the wording differs. The constraint templates and the solver are the same f
 
 Keep in mind:
 
-- When you add a constraint template, add its wording to both files. COCO does not need it if the
-  template uses more than two different properties.
+- When you add a constraint template, add its wording to both files.
 - When you compare CLEVR and COCO scores, part of the difference can come from the wording.
 
 ## Files

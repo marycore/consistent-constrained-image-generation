@@ -1,6 +1,6 @@
 "use strict";
 
-const PROPERTY_ORDER = ["shape", "color", "material"]; // "size" deliberately excluded -- never shown, edited, or saved
+const PROPERTY_ORDER = ["shape", "color", "material", "pattern"]; // "size" deliberately excluded -- never shown, edited, or saved
 const HANDLE_PX = 8; // resize-handle hit radius, in *display* pixels
 
 const el = (id) => document.getElementById(id);

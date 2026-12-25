@@ -1,13 +1,13 @@
 # COCO perception
 
-Finds the objects in a COCO image, with their type, color and position. There are two ways to do it.
+Finds the objects in a COCO image, with their type, color, material, pattern and position. There are two ways to do it.
 Choose one with `--detector`:
 
 | | `--detector mask2former` | `--detector grounding-dino` (default) |
 |---|---|---|
-| Finds objects | Mask2Former, trained on COCO's 80 objects | Grounding DINO base, searches for the names of our 78 objects |
-| Object type | From the detector | CLIP chooses among the 78 objects; the detector's own label is ignored |
-| Color | CLIP on the object cut out along its outline | CLIP on the whole box, background included |
+| Finds objects | Mask2Former, trained on COCO's 80 objects | Grounding DINO base, searches for the names of our 76 objects |
+| Object type | From the detector | CLIP chooses among the 10 objects in the prompt; the detector's own label is ignored |
+| Color, material, pattern | CLIP on the object cut out along its outline | CLIP on the whole box, background included |
 | Keeps detections above | 0.9 | 0.15 |
 | Overlapping boxes | Kept: a couch can also be counted as a chair | Merged |
 | Environment | Its own, with older packages | The normal one |
@@ -82,7 +82,7 @@ CLIP is downloaded on the first run (about 0.9 GB). `--attribute-classifier` is 
 Each image gets:
 
 - `score`: 1 if the image has the right number of objects and satisfies the constraint, otherwise 0.
-- `conf_score`: 0 if `score` is 0, otherwise the geometric mean of all confidences.
+- `conf_score`: `score` adjusted by how sure perception is. See [Scores](../README.md#scores).
 - `objects`: what was found. Properties are `[value, confidence]`. For Mask2Former the confidence of the
   type is always 1.0, because it is already in the `score` of the box.
 - `scene_graph`: objects and relations. Empty if the number of objects is wrong.
@@ -93,5 +93,11 @@ Each image gets:
   image. GenEval's own rule, which gives no relation for near-ties, is kept in `relations.py` but not used.
 - **Mask2Former's threshold.** GenEval uses 0.9 for prompts about a number of objects and 0.3 for the
   others. We always use 0.9, because all our prompts say how many objects the scene has.
-- **People and oranges** (the fruit) are known to Mask2Former but not in our COCO domain. They are ignored.
+- **Choosing among 10 objects.** Each prompt names the 10 objects it may use, and CLIP chooses the type from
+  them. If the image shows something else, it gets the closest name on the list. Add `--all-object-types` to
+  choose among all 76. Only for Grounding DINO.
+- **The phrases CLIP compares** are in `attributes/clip_zero_shot.py`. Both ways use the same ones for material
+  and pattern.
+- **People, oranges (the fruit), zebras and giraffes** are known to Mask2Former but not in our COCO domain. They
+  are ignored.
 - **GenEval's code** is in `geneval/`. Our few changes are marked `CCIG`.

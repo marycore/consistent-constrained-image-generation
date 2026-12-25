@@ -3,7 +3,9 @@
 The imports are inside the function so that running one domain does not require the packages of
 the other. A domain's perception has:
 
-  perceive_scene(image, image_path)    -> list of DetectedObject
+  perceive_scene(image, image_path, object_list)
+                                       -> list of DetectedObject. object_list: the object types the
+                                          prompt may use, or None (used by COCO with Grounding DINO)
   pairwise_relations(objects)          -> list of (from_id, to_id, direction)
   detector_name, attribute_classifier  -> names of the models, for the results file
 """

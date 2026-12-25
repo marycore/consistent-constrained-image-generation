@@ -101,6 +101,32 @@ run_perception()                                        run.py
                                                                ../common/io.py
 ```
 
+## Scores
+
+- **`score`**: 1 if the image has the right number of objects and satisfies the constraint, otherwise 0.
+- **`conf_score`**: `score` adjusted by how sure perception is:
+
+```
+conf_score = reliability              if score = 1
+conf_score = lam * (1 - reliability)  if score = 0
+```
+
+- **`reliability`** (0 to 1) is the geometric mean of all confidences in the image: the box and every
+  property of every detected object. With n confidences: `(c1 * c2 * ... * cn) ^ (1/n)`.
+- **`lam`** (0.5, set in `run.py`) is the credit an image can get when perception says it does not match
+  but is unsure, because perception may be wrong.
+
+Example with `reliability` = 0.9: a matching image gets 0.9, a non-matching one 0.5 * 0.1 = 0.05.
+
+The formula is not used in these cases:
+
+| Case | `score` and `conf_score` |
+|---|---|
+| Image generation failed | 0 |
+| SAT prompt, blank white image | 0 |
+| UNSAT prompt, blank white image | 1 |
+| UNSAT prompt, any other image | 0 |
+
 ## File-by-file summary
 
 | File | Role |

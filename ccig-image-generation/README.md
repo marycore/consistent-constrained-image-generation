@@ -1,7 +1,7 @@
 # CCIG Image Generation
 
-Generates images from CCIG eval prompts (`data/ccig_eval_dataset/*.json`, one JSONL file per
-domain/complexity/status combination, e.g. `clevr_3_scenes_SAT.json`) using text-to-image models.
+Generates images from CCIG eval prompts (`data/ccig_eval_dataset/*.jsonl`, one JSONL file per
+domain/complexity/status combination, e.g. `clevr_3_scenes_SAT.jsonl`) using text-to-image models.
 Generation only — scoring/constraint checking against the prompts is a separate, future module.
 
 ## Structure
@@ -77,32 +77,37 @@ before running.
 
 ## Eval dataset files
 
-`data/ccig_eval_dataset/` has 6 JSONL files (484 samples total), one per
-domain/complexity-class/status combination:
+`data/ccig_eval_dataset/` has one JSONL file per domain, number of constraints, and status:
 
-| file                          | samples |
-|---------------------------------|---------|
-| `clevr_1_scenes_SAT.json`     | 355     |
-| `clevr_1_scenes_UNSAT.json`   | 22      |
-| `clevr_3_scenes_SAT.json`     | 25      |
-| `clevr_3_scenes_UNSAT.json`   | 17      |
-| `clevr_6_scenes_SAT.json`     | 25      |
-| `clevr_6_scenes_UNSAT.json`   | 40      |
+| file | prompts |
+|---|---|
+| `clevr_1_scenes_SAT.jsonl` | 355 |
+| `clevr_1_scenes_UNSAT.jsonl` | 25 |
+| `clevr_3_scenes_SAT.jsonl` | 25 |
+| `clevr_3_scenes_UNSAT.jsonl` | 10 |
+| `clevr_6_scenes_SAT.jsonl` | 25 |
+| `clevr_6_scenes_UNSAT.jsonl` | 69 |
+| `coco_1_scenes_SAT.jsonl` | 355, in 5 rounds of 71 (ids 1-71, 72-142, ...) |
+| `coco_1_scenes_UNSAT.jsonl` | 49 |
 
 ## Run
 
 ```bash
 # single file, a few samples (smoke test / quality pilot)
-python -m src.run --model gpt-image-2 --dataset ../data/ccig_eval_dataset/clevr_3_scenes_SAT.json --prompt-field short --limit 5
-python -m src.run --model gemini-3-pro-image --dataset ../data/ccig_eval_dataset/clevr_3_scenes_SAT.json --prompt-field short --limit 5
+python -m src.run --model gpt-image-2 --dataset ../data/ccig_eval_dataset/clevr_3_scenes_SAT.jsonl --prompt-field short --limit 5
+python -m src.run --model gemini-3-pro-image --dataset ../data/ccig_eval_dataset/clevr_3_scenes_SAT.jsonl --prompt-field short --limit 5
 
 # single file, full run, one prompt field
-python -m src.run --model gpt-image-2 --dataset ../data/ccig_eval_dataset/clevr_6_scenes_UNSAT.json --prompt-field long
+python -m src.run --model gpt-image-2 --dataset ../data/ccig_eval_dataset/clevr_6_scenes_UNSAT.jsonl --prompt-field long
 
-# all 6 dataset files, one prompt field, for a given model
-for f in ../data/ccig_eval_dataset/*.json; do
-  python -m src.run --model gpt-image-2 --dataset "$f" --prompt-field short
+# all CLEVR files, one prompt field, for a given model
+for f in ../data/ccig_eval_dataset/clevr_*.jsonl; do
+  python -m src.run --model gpt-image-2 --dataset "$f" --prompt-field short --out ../data/generated_images/clevr
 done
+
+# COCO, round 1 only (ids 1-71)
+python -m src.run --model gpt-image-2 --dataset ../data/ccig_eval_dataset/coco_1_scenes_SAT.jsonl \
+  --prompt-field long --limit 71 --out ../data/generated_images/coco
 
 # open-source model, base weights
 python -m src.run --model flux.1-schnell --limit 5
@@ -115,7 +120,8 @@ Options:
 - `--prompt-field {short,medium,long}` — which NL description to use as the prompt (default `medium`)
 - `--out` — output root. Use `../data/generated_images/clevr` or `../data/generated_images/coco`, so that
   the images of the two domains stay apart (the default is `../data/generated_images`)
-- `--limit` — cap the number of prompts processed
+- `--limit` — maximum number of prompts to process
+- `--start-id` — skip prompts with a lower id. For COCO round 2: `--start-id 72 --limit 71`
 - `--dataset` — path to one of the eval-dataset files under `data/ccig_eval_dataset/`
   (the CLI default is stale -- always pass this explicitly)
 - `--checkpoint` — path to a LoRA finetuned checkpoint directory (open-source models only)
@@ -139,7 +145,7 @@ through). `src/repair_manifest.py` fills those in without regenerating everythin
 
 ```bash
 python -m src.repair_manifest --model gemini-3-pro-image \
-  --dataset ../data/ccig_eval_dataset/clevr_1_scenes_SAT.json \
+  --dataset ../data/ccig_eval_dataset/clevr_1_scenes_SAT.jsonl \
   --prompt-field long
 ```
 

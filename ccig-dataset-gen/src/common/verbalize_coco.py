@@ -8,6 +8,7 @@ An object is described by a list of conditions, each (property, value, holds). _
 a list into one phrase, with the object type as the noun:
 
     color=orange, shape=car                     ->  orange car
+    all four properties                         ->  red striped metal car, plain red metal car
     shape=car, not color=red                    ->  car that is not red
     not color=red, not shape=computer_keyboard  ->  object that is neither red nor a computer keyboard
     color=red                                   ->  rejected, see below
@@ -16,8 +17,7 @@ Every description must name the object type: "a red car" or "an object that is n
 "a red object". verbalize() returns None for values that break this, and run.py then draws others.
 
 CLEVR has its own wording in verbalize_clevr.py; see "Two verbalizers" in
-eval_dataset_gen/README.md. COCO has two properties (color and shape), so templates that need
-three or more different ones are skipped. Wording for some of them is kept but currently unused.
+eval_dataset_gen/README.md.
 """
 
 from __future__ import annotations
@@ -72,7 +72,28 @@ def _word(condition: Condition, plural: bool = False) -> str:
     prop, value, _ = condition
     if prop == "shape":
         return _name(value, True) if plural else _article(_name(value))
-    return value
+    return LABELS.get(value, value)
+
+
+def _list(words: list[str]) -> str:
+    """'red', 'red and metal', 'red, metal, and striped'."""
+    if len(words) < 3:
+        return " and ".join(words)
+    return f"{', '.join(words[:-1])}, and {words[-1]}"
+
+
+def _describe(values: dict[str, str], noun: str) -> str:
+    """Put the adjectives in front of the noun: 'red striped metal car', 'pair of red skis'."""
+    pattern = values.get("pattern")
+    words = ["plain" if pattern == "plain" else None, values.get("color"),
+             LABELS.get(pattern, pattern) if pattern != "plain" else None, values.get("material")]
+    adjectives = " ".join(w for w in words if w)
+    if not adjectives:
+        return noun
+    for pair in ("pair of ", "pairs of "):
+        if noun.startswith(pair):
+            return f"{pair}{adjectives} {noun[len(pair):]}"
+    return f"{adjectives} {noun}"
 
 
 def _not(conditions: list[Condition], plural: bool = False) -> str:
@@ -106,7 +127,7 @@ def _noun(conditions: list[Condition], plural: bool = False) -> str:
         return phrase + (f" but {_not(unwanted, plural)}" if unwanted else "")
     values = {prop: value for prop, value, _ in wanted}
     noun = _name(values["shape"], plural) if "shape" in values else ("objects" if plural else "object")
-    phrase = f"{values['color']} {noun}" if "color" in values else noun
+    phrase = _describe(values, noun)
     if unwanted:
         phrase += f" that {be} {_not(unwanted, plural)}"
     return phrase
@@ -127,7 +148,7 @@ def _is(conditions: list[Condition]) -> str:
         return _not(unwanted)
     if any(prop == "shape" for prop, _, _ in wanted):
         return _a(conditions)
-    phrase = " and ".join(_word(c) for c in wanted)
+    phrase = _list([_word(c) for c in wanted])
     return phrase + (f" but {_not(unwanted)}" if unwanted else "")
 
 
@@ -194,6 +215,8 @@ def _c1(variant: str, a: dict) -> dict | None:
         "2prop_neg":          lambda: [_lacks(a, 1), _lacks(a, 2)],
         "2prop_mix_neg":      lambda: [_has(a, 1), _lacks(a, 2)],
         "3prop":              lambda: [_has(a, 1), _has(a, 2), _has(a, 3)],
+        "4prop":              lambda: [_has(a, 1), _has(a, 2), _has(a, 3), _has(a, 4)],
+        "4prop_mix_neg":      lambda: [_has(a, 1), _has(a, 2), _lacks(a, 3), _lacks(a, 4)],
         "3prop_val_mix_neg":  lambda: [_has(a, 1), _has(a, 2), _lacks(a, 3), _lacks(a, 3, 4)],
     }.get(variant)
     if x is None:
@@ -216,9 +239,15 @@ def _c1(variant: str, a: dict) -> dict | None:
 
 def _c2(variant: str, a: dict) -> dict | None:
     """Every object, or no object, matches the description."""
-    if variant in ("1prop", "2prop", "3prop"):
+    if variant in ("1prop", "2prop", "3prop", "4prop"):
         parts = [_has(a, i) for i in range(1, int(variant[0]) + 1)]
         # The number of objects is asked first: it defines n for the questions after it.
+        many = lambda: {  # three or four properties
+            "How many objects are in the image?": "n",
+            f"Is every object in the image {_is(parts)}?": "yes",
+            **{f"How many objects are not {_word(p)}?": " = 0" for p in parts},
+            f"How many {_nouns(parts)} are in the image?": "= n",
+        }
         subqa = {
             "1prop": lambda: {
                 "How many objects are in the image?": "n",
@@ -235,14 +264,8 @@ def _c2(variant: str, a: dict) -> dict | None:
                 f"How many {_nouns(parts)} are in the image?": "= n",
                 f"State True or False: Every object is {_is(parts)}.": "True",
             },
-            "3prop": lambda: {
-                "How many objects are in the image?": "n",
-                f"Is every object in the image {_is(parts)}?": "yes",
-                f"How many objects are not {_word(parts[0])}?": " = 0",
-                f"How many objects are not {_word(parts[2])}?": " = 0",
-                f"How many {_nouns([parts[1]])} are in the image?": "= n",
-                f"How many {_nouns(parts)} are in the image?": "= n",
-            },
+            "3prop": many,
+            "4prop": many,
         }[variant]()
         return dict(
             short=f"Every object is {_is(parts)}.",
@@ -272,6 +295,7 @@ def _c2(variant: str, a: dict) -> dict | None:
         "1prop_neg":     lambda: [_has(a, 1)],
         "2prop_neg":     lambda: [_has(a, 1), _has(a, 2)],
         "2prop_mix_neg": lambda: [_has(a, 1), _lacks(a, 2)],
+        "4prop_neg":     lambda: [_has(a, 1), _has(a, 2), _lacks(a, 3), _lacks(a, 4)],
     }.get(variant)
     if x is None:
         return None
@@ -290,8 +314,9 @@ def _c2(variant: str, a: dict) -> dict | None:
 
 def _c3(variant: str, a: dict) -> dict | None:
     """Every object matching x also matches y."""
-    if variant == "1propA_1prop_neg":
-        x, y = [_has(a, 1)], [_has(a, 2)]
+    if variant in ("1propA_1prop_neg", "3propA_1propC_neg"):
+        n = int(variant[0])
+        x, y = [_has(a, i) for i in range(1, n + 1)], [_has(a, n + 1)]
         if _clashes(x + y):
             return None  # "no donut is a dog" is always true
         return dict(
@@ -302,7 +327,7 @@ def _c3(variant: str, a: dict) -> dict | None:
             subqa={
                 f"How many {_nouns(x)} are in the image?": "c > 0",
                 f"How many {_nouns(x + y)} are in the image?": " = 0",
-                f"How many {_nouns(x + [_lacks(a, 2)])} are in the image?": " = c",
+                f"How many {_nouns(x + [_lacks(a, n + 1)])} are in the image?": " = c",
                 f"State True or False: At least one {_noun(x)} is {_is(y)}.": "False",
             },
         )
@@ -312,6 +337,10 @@ def _c3(variant: str, a: dict) -> dict | None:
         "1propA_2propC":     lambda: ([_has(a, 1)], [_has(a, 2), _has(a, 3)]),
         "1propA_neg_1propC": lambda: ([_lacks(a, 1)], [_has(a, 2)]),
         "2propA_1propC":     lambda: ([_has(a, 1), _has(a, 2)], [_has(a, 3)]),
+        "1propA_3propC":     lambda: ([_has(a, 1)], [_has(a, 2), _has(a, 3), _has(a, 4)]),
+        "2propA_2propC":     lambda: ([_has(a, 1), _has(a, 2)], [_has(a, 3), _has(a, 4)]),
+        "2propA_neg_2propC": lambda: ([_has(a, 1), _lacks(a, 2)], [_has(a, 3), _has(a, 4)]),
+        "3propA_1propC":     lambda: ([_has(a, 1), _has(a, 2), _has(a, 3)], [_has(a, 4)]),
     }.get(variant)
     if sides is None:
         return None
@@ -321,13 +350,12 @@ def _c3(variant: str, a: dict) -> dict | None:
     if variant == "1propA_neg_1propC" and x[0][:2] == y[0][:2]:
         return None  # "every object that is not a donut is a donut" is impossible
     subqa = {f"How many {_nouns(x)} are in the image?": "c > 0"}
-    if variant == "1propA_2propC":
-        first, second = y
+    if len(y) > 1:
+        prop, value, _ = y[0]
         subqa.update({
-            f"How many {_nouns(x + [first])} are in the image?": " = c",
-            f"How many {_nouns(x + [second])} are in the image?": " = c",
-            f"How many {_nouns(x + [_lacks(a, 2)])} are in the image?": " = 0",
-            f"State True or False: At least one {_noun(x)} is not {_word(second)}.": "False",
+            **{f"How many {_nouns(x + [part])} are in the image?": " = c" for part in y},
+            f"How many {_nouns(x + [(prop, value, False)])} are in the image?": " = 0",
+            f"State True or False: At least one {_noun(x)} is not {_word(y[-1])}.": "False",
         })
     else:
         prop, value, _ = y[0]

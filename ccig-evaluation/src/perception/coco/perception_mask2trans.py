@@ -1,4 +1,4 @@
-"""COCO perception: GenEval's detector, color classifier and position rule (see geneval/)."""
+"""COCO perception: GenEval's detector and color classifier (see geneval/), extended to material and pattern."""
 from __future__ import annotations
 
 from collections import Counter
@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from ...common.dataset_gen import load_domain
 from ..regions import bbox_center, region_of
 from ..types import BBox, DetectedObject
+from .attributes.clip_zero_shot import _PROMPT_TEMPLATES, as_words
 from .geneval import evaluate_images as geneval
 from .relations import pairwise_relations
 
@@ -61,15 +62,36 @@ class CocoPerception:
          (geneval.clip_model, geneval.transform, geneval.tokenizer),
          geneval.classnames) = geneval.load_models(geneval.args)
 
-        if set(domain_module.PROPERTIES["color"]) != set(geneval.COLORS):
-            raise ValueError(f"The COCO domain must use GenEval's colors: {geneval.COLORS}")
+        # CLIP chooses only among our colors: GenEval's without white.
+        geneval.COLORS = list(domain_module.PROPERTIES["color"])
+        geneval.COLOR_CLASSIFIERS.clear()
+        self._values = {prop: domain_module.PROPERTIES[prop] for prop in ("material", "pattern")}
+        self._text_features = {}
         # GenEval writes "traffic light", our domain writes traffic_light.
         self._objects = {name.replace("_", " "): name for name in domain_module.PROPERTIES["shape"]}
         unknown = set(self._objects) - set(geneval.classnames)
         if unknown:
             raise ValueError(f"GenEval's detector does not know: {sorted(unknown)}")
 
-    def perceive_scene(self, image, image_path) -> list[DetectedObject]:
+    def _classify(self, image, found, classname: str, prop: str) -> list[tuple[str, float]]:
+        """(value, confidence) of one property for each object. Works like geneval.color_classification,
+        with the phrases of the Grounding DINO pipeline."""
+        import torch
+
+        values = self._values[prop]
+        if (classname, prop) not in self._text_features:
+            templates = [t.format(label="{c}", context=classname) for t in _PROMPT_TEMPLATES[prop]]
+            self._text_features[classname, prop] = geneval.zsc.zero_shot_classifier(
+                geneval.clip_model, geneval.tokenizer, [as_words(v) for v in values], templates, geneval.DEVICE)
+        crops = torch.utils.data.DataLoader(geneval.ImageCrops(image, found), batch_size=16)
+        with torch.no_grad():
+            logits, _ = geneval.zsc.run_classification(
+                geneval.clip_model, self._text_features[classname, prop], crops, geneval.DEVICE)
+        confidences, indices = logits.softmax(1).max(1)
+        return [(values[i], c) for i, c in zip(indices.tolist(), confidences.tolist())]
+
+    def perceive_scene(self, image, image_path, object_list=None) -> list[DetectedObject]:
+        # object_list is not used: the detector gives the type.
         # GenEval opens the file itself.
         image, detected = geneval.detect_objects(str(image_path), _METADATA)
         objects: list[DetectedObject] = []
@@ -77,14 +99,17 @@ class CocoPerception:
             if classname not in self._objects:
                 continue
             colors = geneval.color_classification(image, found, classname, with_confidence=True)
-            for (box, _mask), color in zip(found, colors):
+            materials = self._classify(image, found, classname, "material")
+            patterns = self._classify(image, found, classname, "pattern")
+            for (box, _mask), color, material, pattern in zip(found, colors, materials, patterns):
                 bbox = BBox(*(float(v) for v in box[:4]), classname, float(box[4]))
                 objects.append(DetectedObject(
                     obj_id=len(objects),
                     bbox=bbox,
                     # (value, confidence) pairs. The type comes from the detector, whose confidence
                     # is already bbox.score, so it is not counted a second time here.
-                    properties={"shape": (self._objects[classname], 1.0), "color": color},
+                    properties={"shape": (self._objects[classname], 1.0), "color": color,
+                                "material": material, "pattern": pattern},
                     region=region_of(*bbox_center(bbox), image.width, image.height),
                 ))
         ignored = Counter({c: len(f) for c, f in detected.items() if c not in self._objects})

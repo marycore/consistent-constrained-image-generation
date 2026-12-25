@@ -11,12 +11,12 @@ from ..perception.types import BBox, DetectedObject
 
 
 def build_scene_facts_human(objects: dict) -> str:
-    """objects: id -> {shape, color, region, bbox}, as saved by the annotation app."""
+    """objects: id -> {shape, color, material, pattern, region, bbox}, as saved by the annotation app."""
     detected = [
         DetectedObject(
             obj_id=obj,
             bbox=BBox(*props["bbox"][:4], props["shape"], 1.0),
-            properties={"color": (props["color"], 1.0), "shape": (props["shape"], 1.0)},
+            properties={p: (props[p], 1.0) for p in ("color", "shape", "material", "pattern") if p in props},
             region=props["region"],
         )
         for obj, props in objects.items()

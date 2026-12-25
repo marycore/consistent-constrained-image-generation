@@ -180,7 +180,7 @@ def _scene_graphs_match(human_sg: dict, automated_sg: dict) -> bool:
     meaningfully has) and object-id/ordering -- i.e. answers "has the human
     annotation actually diverged from what perception detected", not "are the two
     JSON blobs byte-identical"."""
-    keys = ("shape", "color", "material", "region", "bbox")
+    keys = ("shape", "color", "material", "pattern", "region", "bbox")
 
     def normalize(sg: dict) -> list:
         items = []

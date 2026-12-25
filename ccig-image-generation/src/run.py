@@ -93,7 +93,7 @@ def main() -> None:
         # Closed models get the unsat-handling sentence appended; open models keep the
         # domain module's default (currently off) for now.
         unsat_text = scene_unsat_text(item.domain, with_unsat=is_closed_model)
-        full_prompt = f"{setup_text} {item.text}{unsat_text}"
+        full_prompt = f"{setup_text}{item.text}{unsat_text}"
         try:
             image = model.generate(full_prompt)
             image.save(image_path)

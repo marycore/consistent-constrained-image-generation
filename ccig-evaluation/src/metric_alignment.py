@@ -1569,10 +1569,15 @@ def _object_signature(
         obj,
     )
 
+    def value(name: str) -> str | None:
+        prop = properties.get(name)
+        # perception stores [value, confidence]; human annotations and older results only the value
+        return prop[0] if isinstance(prop, (list, tuple)) else prop
+
     return (
-        properties.get("color"),
-        properties.get("shape"),
-        properties.get("material"),
+        value("color"),
+        value("shape"),
+        value("material"),
         obj.get("region", properties.get("region")),
     )
 
@@ -1669,6 +1674,12 @@ def compute_human_perception_alignment(
     Perception:
         score = 1 -> correct/aligned
         score = 0 -> incorrect/not aligned
+        conf_score = score adjusted by the confidence of perception, 0 to 1
+
+    conf_score is used for the means, the correlation, and the ROC curve. The metrics that need
+    a yes/no answer (agreement, confusion matrix, precision, recall, F1) use score. Results made
+    before conf_score existed use score for everything; "perception_score" in the output says
+    which one was used.
 
     Metrics:
         - Mean perception score
@@ -1740,6 +1751,16 @@ def compute_human_perception_alignment(
         int,
     ] = {}
 
+    # One choice for the whole file, so the two kinds of score are never mixed.
+    use_conf_score = all(
+        result.get("conf_score") is not None
+        for result in perception_res["results"]
+        if result.get("score") is not None
+    )
+    ranking_field = "conf_score" if use_conf_score else "score"
+    if not use_conf_score:
+        print("Perception results without conf_score: using score instead.")
+
     for result in perception_res["results"]:
 
         result_id = int(
@@ -1750,7 +1771,7 @@ def compute_human_perception_alignment(
             result["prompt_field"]
         ).lower()
 
-        perception_score = result.get("score") #conf_score
+        perception_score = result.get("score")
 
         if perception_score is None:
             continue
@@ -1761,7 +1782,11 @@ def compute_human_perception_alignment(
             
         perception_by_key[
             (result_id, prompt_field)
-        ] = {"score": int(perception_score), "objects": _get_objects(result),}
+        ] = {
+            "score": int(perception_score),
+            "ranking_score": float(result[ranking_field]),
+            "objects": _get_objects(result),
+        }
 
     # ==================================================================
     # Match human and perception results
@@ -1769,7 +1794,7 @@ def compute_human_perception_alignment(
 
     matched: dict[
         str,
-        list[tuple[int, int]],
+        list[tuple[int, int, bool, float]],
     ] = {
         "short": [],
         "long": [],
@@ -1803,6 +1828,7 @@ def compute_human_perception_alignment(
                 perception_score,
                 human_score,
                 perception_correct,
+                perception_result["ranking_score"],
             )
         )
 
@@ -1811,7 +1837,7 @@ def compute_human_perception_alignment(
     # ==================================================================
 
     def calculate_metrics(
-        pairs: list[tuple[int, int]],
+        pairs: list[tuple[int, int, bool, float]],
     ) -> dict[str, Any]:
 
         if not pairs:
@@ -1835,32 +1861,29 @@ def compute_human_perception_alignment(
             dtype=int,
         )
 
+        ranking_scores = np.asarray(
+            [pair[3] for pair in pairs],
+            dtype=float,
+        )
+
         human_scores = np.asarray(
             [pair[1] for pair in pairs],
             dtype=int,
         )
 
         # --------------------------------------------------------------
-        # Mean perception score
-        #
-        # Since perception scores are binary, this is simply the
-        # proportion of images judged aligned by the perception model.
+        # Mean perception score (conf_score if available)
         # --------------------------------------------------------------
 
         mean_perception_score = float(
-            np.mean(perception_scores)
+            np.mean(ranking_scores)
         )
 
         # --------------------------------------------------------------
         # Mean perception score for human=0
-        #
-        # This is the proportion of human-negative examples that the
-        # perception model classified as aligned.
-        #
-        # This is equivalent to the false-positive rate.
         # --------------------------------------------------------------
 
-        perception_human_0 = perception_scores[
+        perception_human_0 = ranking_scores[
             human_scores == 0
         ]
 
@@ -1872,14 +1895,9 @@ def compute_human_perception_alignment(
 
         # --------------------------------------------------------------
         # Mean perception score for human=1
-        #
-        # This is the proportion of human-positive examples that the
-        # perception model classified as aligned.
-        #
-        # This is equivalent to the true-positive rate / sensitivity.
         # --------------------------------------------------------------
 
-        perception_human_1 = perception_scores[
+        perception_human_1 = ranking_scores[
             human_scores == 1
         ]
 
@@ -1924,7 +1942,7 @@ def compute_human_perception_alignment(
 
         point_biserial = (
             _point_biserial_correlation(
-                perception_scores.astype(float),
+                ranking_scores,
                 human_scores,
             )
         )
@@ -1932,12 +1950,12 @@ def compute_human_perception_alignment(
         # --------------------------------------------------------------
         # ROC-AUC
         #
-        # Perception score is binary, so AUC is based on the binary
-        # ranking produced by the perception model.
+        # Based on conf_score if available. With the binary score, the
+        # curve has only one point between the corners.
         # --------------------------------------------------------------
 
         _, _, roc_auc = _roc_curve_and_auc(
-            perception_scores.astype(float),
+            ranking_scores,
             human_scores,
         )
 
@@ -2155,7 +2173,7 @@ def compute_human_perception_alignment(
             continue
 
         perception_scores = np.asarray(
-            [pair[0] for pair in pairs],
+            [pair[3] for pair in pairs],
             dtype=float,
         )
 
@@ -2254,12 +2272,12 @@ def compute_human_perception_alignment(
         "metric": ("perception_score_vs_human_score"),
 
         "perception_score": {
-            "field": "score",
+            "field": ranking_field,
             "range": [0, 1],
             "interpretation": (
-                "1 = perception model judged the "
-                "text-image pair aligned; "
-                "0 = not aligned."
+                "Used for the means, point_biserial, and roc_auc. "
+                "The other metrics use score: 1 = perception model "
+                "judged the text-image pair aligned; 0 = not aligned."
             ),
         },
 

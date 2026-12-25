@@ -4,86 +4,37 @@ from PIL import Image
 
 from .base import AttributeClassifier
 
-# One noun-phrase template per property. "{label}" is the candidate value being
-# scored; "{context}" is an already-known attribute of the same object (see
-# base.AttributeClassifier.classify docstring) -- for properties with no natural
-# context dependency the template simply ignores it.
+# The phrases CLIP compares with the image, per property. "{label}" is the candidate value.
+# "{context}" is the object's type, which is recognized first: "a photo of a red truck".
+# These are for everyday objects. CLEVR has its own, for simple shapes.
 _PROMPT_TEMPLATES: dict[str, list[str]] = {
-    "color": [
-        "a {label} {context}",
-        "a photo of a {label} {context}",
-        "a 3D rendered {label} {context}",
-        "a {label} geometric {context}",
-        "an object that is {label} {context}",
+    "shape": [
+        "a photo of a {label}",
     ],
 
-    "shape": [
-        "a {label}",
-        "a {label} object",
-        "a 3D {label}",
-        "a geometric {label}",
-        "a 3D object with {label} shape",
+    "color": [
+        "a photo of a {label} {context}",
+        "a photo of a {label}-colored {context}",
+        "a photo of a {label} object",
     ],
 
     "material": [
-        "a {label} object",
+        "a photo of a {label} {context}",
+        "a {context} made of {label}",
         "a photo of a {label} object",
-        "a 3D rendered object made of {label}",
-        "an object made of {label}",
-        "a geometric object made of {label}",
     ],
 
-    "size": [
+    "pattern": [
         "a {label} object",
         "a photo of a {label} object",
-        "a 3D rendered {label} object",
     ],
 }
-'''
-_PROMPT_TEMPLATES: dict[str, str] = {
-    "color": "a photo of a {label} {context}",
-    "shape": "a photo of a {label}",
-    "material": "a photo of a {label} object",
-    "size": "a photo of a {label} object",
-}
-_DEFAULT_TEMPLATE = "a photo of a {label} {context}"
-_DEFAULT_CONTEXT_NOUN = "object"  # used when context is None but the template needs one
 
 
-class ClipZeroShotAttribute(AttributeClassifier):
-    """Zero-shot attribute classification via CLIP: score the crop against
-    "a photo of a [LABEL] ..." for every candidate label, pick the best match."""
+def as_words(name: str) -> str:
+    """The name of a value as CLIP should read it: 'wine glass', 'polka-dotted'."""
+    return "polka-dotted" if name == "polka_dotted" else name.replace("_", " ")
 
-    name = "clip-zero-shot"
-    default_checkpoint = "openai/clip-vit-base-patch32"
-
-    def __init__(
-        self,
-        property_name: str,
-        labels: list[str],
-        device: str | None = None,
-        checkpoint: str | None = None,
-    ) -> None:
-        super().__init__(property_name, labels, device)
-        self._template = _PROMPT_TEMPLATES.get(property_name, _DEFAULT_TEMPLATE)
-
-        from transformers import CLIPModel, CLIPProcessor
-
-        checkpoint = checkpoint or self.default_checkpoint
-        self._model = CLIPModel.from_pretrained(checkpoint).to(self.device).eval()
-        self._processor = CLIPProcessor.from_pretrained(checkpoint)
-
-    def classify(self, crop: Image.Image, context: str | None = None) -> tuple[str, float]:
-        import torch
-
-        prompts = [self._template.format(label=label, context=context or _DEFAULT_CONTEXT_NOUN) for label in self.labels]
-        inputs = self._processor(text=prompts, images=crop, return_tensors="pt", padding=True).to(self.device)
-        with torch.no_grad():
-            outputs = self._model(**inputs)
-        probs = outputs.logits_per_image.softmax(dim=-1)[0]
-        best_idx = int(probs.argmax())
-        return self.labels[best_idx], probs[best_idx].item()
-'''
 
 class ClipZeroShotAttribute(AttributeClassifier):
     """
@@ -141,6 +92,7 @@ class ClipZeroShotAttribute(AttributeClassifier):
     def _build_prompts(
         self,
         context: str | None = None,
+        labels: list[str] | None = None,
     ) -> list[str]:
         """
         Build prompts in this order:
@@ -161,15 +113,15 @@ class ClipZeroShotAttribute(AttributeClassifier):
             ]
         """
 
-        context = context or "object"
+        context = as_words(context or "object")
 
         prompts: list[str] = []
 
         for template in self._templates:
-            for label in self.labels:
+            for label in labels or self.labels:
                 prompts.append(
                     template.format(
-                        label=label,
+                        label=as_words(label),
                         context=context,
                     )
                 )
@@ -180,6 +132,7 @@ class ClipZeroShotAttribute(AttributeClassifier):
         self,
         image: Image.Image,
         context: str | None = None,
+        labels: list[str] | None = None,
     ):
         """
         Return CLIP logits with shape:
@@ -189,7 +142,7 @@ class ClipZeroShotAttribute(AttributeClassifier):
 
         import torch
 
-        prompts = self._build_prompts(context)
+        prompts = self._build_prompts(context, labels)
 
         inputs = self._processor(
             text=prompts,
@@ -212,7 +165,7 @@ class ClipZeroShotAttribute(AttributeClassifier):
 
         logits = logits.reshape(
             len(self._templates),
-            len(self.labels),
+            len(labels or self.labels),
         )
 
         return logits
@@ -254,6 +207,7 @@ class ClipZeroShotAttribute(AttributeClassifier):
         self,
         images: Sequence[Image.Image],
         context: str | None = None,
+        labels: list[str] | None = None,
     ) -> tuple[str, float]:
         """
         Classify multiple views/crops of the same object.
@@ -269,6 +223,8 @@ class ClipZeroShotAttribute(AttributeClassifier):
 
         This is preferable to majority-voting the individual
         predicted labels.
+
+        labels: choose only among these instead of all values of the property.
         """
 
         import torch
@@ -282,6 +238,7 @@ class ClipZeroShotAttribute(AttributeClassifier):
             logits = self._score_image(
                 image,
                 context=context,
+                labels=labels,
             )
 
             # Average prompt templates for this particular view.
@@ -305,6 +262,6 @@ class ClipZeroShotAttribute(AttributeClassifier):
         best_idx = int(probs.argmax())
 
         return (
-            self.labels[best_idx],
+            (labels or self.labels)[best_idx],
             float(probs[best_idx]),
         )

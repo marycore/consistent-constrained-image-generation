@@ -7,7 +7,7 @@
 // (same interaction model), but isn't shared code with it -- see browse.css's header
 // comment for why.
 
-const PROPERTY_ORDER = ["shape", "color", "material"]; // "size" deliberately excluded, same as app.js
+const PROPERTY_ORDER = ["shape", "color", "material", "pattern"]; // "size" deliberately excluded, same as app.js
 const HANDLE_PX = 8; // resize-handle hit radius, in *display* pixels
 
 const el = (id) => document.getElementById(id);
