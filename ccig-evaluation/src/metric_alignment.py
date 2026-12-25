@@ -1550,17 +1550,16 @@ def _object_signature(
     str | None,
     str | None,
     str | None,
+    str,
     str | None,
 ]:
     """
-    Extract the attributes used for exact object matching.
+    Extract the attributes used for exact object matching: the four properties of the domain.
 
-    Matches:
-        color
-        shape
-        material
-        region
+    CLEVR: color, shape, material, region
+    COCO:  color, shape, material, pattern
 
+    Only COCO objects have a pattern. Their region is ignored: COCO prompts do not use it.
     BBox is intentionally ignored.
     """
 
@@ -1574,11 +1573,16 @@ def _object_signature(
         # perception stores [value, confidence]; human annotations and older results only the value
         return prop[0] if isinstance(prop, (list, tuple)) else prop
 
+    if "pattern" in properties:
+        fourth = ("pattern", value("pattern"))
+    else:
+        fourth = ("region", obj.get("region", properties.get("region")))
+
     return (
         value("color"),
         value("shape"),
         value("material"),
-        obj.get("region", properties.get("region")),
+        *fourth,
     )
 
 
@@ -1591,7 +1595,7 @@ def _objects_match_exactly(
     the actual object list.
 
     Matching attributes:
-        color + shape + material + region
+        color + shape + material + region (CLEVR) or pattern (COCO)
 
     Object order does not matter.
 
@@ -2295,14 +2299,15 @@ def compute_human_perception_alignment(
                 "color",
                 "shape",
                 "material",
-                "region",
+                "region (CLEVR) or pattern (COCO)",
             ],
         
             "range": [0, 1],
             "interpretation": (
             "1 = the perceived object list exactly "
             "matches the actual object list in number "
-            "and in color, shape, material, and region; "
+            "and in color, shape, material, and region (CLEVR) "
+            "or pattern (COCO); "
             "0 = otherwise."
             ),
         },
