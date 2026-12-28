@@ -27,6 +27,10 @@ let saveTimer = null;
 // ---------------------------------------------------------------------
 // Setup
 // ---------------------------------------------------------------------
+el("setup-form").elements.domain.addEventListener("change", (e) => {
+  el("setup-form").elements.detector.value = e.target.value === "coco" ? "grounding-dino" : "owlv2";
+});
+
 el("setup-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const form = new FormData(e.target);
@@ -149,6 +153,7 @@ async function loadImage(id, field) {
   state.currentKey = { id, field };
   const data = await fetchImageMeta(id, field);
 
+  state.vocab = data.vocab;
   state.natural = { w: data.image_width, h: data.image_height };
   state.objects = objectsDictToArray(data.scene_graph.objects || {});
   state.selected = -1;

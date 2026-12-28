@@ -154,7 +154,8 @@ def _seed_human_from_automated() -> None:
             "instantiated_rule": result["instantiated_rule"],
             "status": result["status"],
             "number_of_objects": result["number_of_objects"],
-            "scene_graph": result["scene_graph"],
+            **({"object_list": _object_list_of(k)} if _object_list_of(k) else {}),
+            "scene_graph": _with_unknowns(result["scene_graph"], _image_vocab(STATE["domain"], _object_list_of(k))),
             "annotated_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
         }
         for k, result in STATE["automated_by_key"].items()
@@ -204,6 +205,7 @@ def _find_data_root(path: Path) -> Path | None:
 # generated_images/ is split per domain: generated_images/clevr/<model>/<dataset>/.
 # Without the domain folder (e.g. a bucket uploaded before the split) also works.
 _DOMAIN_FOLDERS = ("clevr", "coco")
+_UNKNOWN = "Unknown"
 
 
 def _model_name_from_images_dir(images_dir: Path) -> str:
@@ -254,8 +256,27 @@ def _domain_vocab() -> dict:
     # request. domain_module.PROPERTIES (from the shared ccig-dataset-gen sibling) is
     # not itself modified -- other pipelines may still need "size" -- this just never
     # forwards it past this one point.
-    domain_module = load_domain(STATE["domain"])
-    return {k: v for k, v in domain_module.PROPERTIES.items() if k != "size"}
+    return _image_vocab(STATE["domain"], None)
+
+
+def _image_vocab(domain: str, object_list: list[str] | None) -> dict:
+    vocab = {k: v for k, v in load_domain(domain).PROPERTIES.items() if k != "size"}
+    if object_list:
+        vocab["shape"] = object_list
+    return vocab
+
+
+def _object_list_of(key: str) -> list[str] | None:
+    item = STATE["items_by_key"].get(key)
+    return item.record.object_list if item is not None else None
+
+
+def _with_unknowns(scene_graph: dict, vocab: dict) -> dict:
+    objects = {
+        obj_id: {k: _UNKNOWN if k in vocab and v and v not in vocab[k] else v for k, v in obj.items()}
+        for obj_id, obj in scene_graph.get("objects", {}).items()
+    }
+    return {**scene_graph, "objects": objects}
 
 
 # ---------------------------------------------------------------------------
@@ -298,7 +319,7 @@ def api_setup():
             "images_dir": str(images_dir),
             "prompts_file": str(prompts_file),
             "domain": domain,
-            "detector": body.get("detector", "owlv2"),
+            "detector": body.get("detector") or ("grounding-dino" if domain == "coco" else "owlv2"),
             "attribute_classifier": body.get("attribute_classifier", "clip-zero-shot"),
             "device": body.get("device") or None,
             "model_name": model_name,
@@ -331,7 +352,10 @@ def _state_summary() -> dict:
         automated_entry = STATE["automated_by_key"].get(k)
         human_entry = human_by_key.get(k)
         matched = (
-            _scene_graphs_match(human_entry["scene_graph"], automated_entry["scene_graph"])
+            _scene_graphs_match(
+                human_entry["scene_graph"],
+                _with_unknowns(automated_entry["scene_graph"], _image_vocab(STATE["domain"], it.record.object_list)),
+            )
             if human_entry is not None and automated_entry is not None
             else None
         )
@@ -454,14 +478,18 @@ def api_get_image(image_id: str, field: str):
     else:
         use = "empty"
 
+    vocab = _image_vocab(STATE["domain"], item.record.object_list)
+    human_graph = _with_unknowns(human_entry["scene_graph"], vocab) if has_human else None
+    automated_graph = _with_unknowns(perception["scene_graph"], vocab) if has_automated else None
+
     if use == "human":
-        scene_graph = human_entry["scene_graph"]
+        scene_graph = human_graph
     elif use == "automated":
-        scene_graph = perception["scene_graph"]
+        scene_graph = automated_graph
     else:
         scene_graph = {"objects": {}, "relations": []}
 
-    matched = _scene_graphs_match(human_entry["scene_graph"], perception["scene_graph"]) if has_human and has_automated else None
+    matched = _scene_graphs_match(human_graph, automated_graph) if has_human and has_automated else None
 
     return jsonify(
         {
@@ -485,6 +513,7 @@ def api_get_image(image_id: str, field: str):
             # yet", and the UI's own session-configurable default fills the gap until
             # a save actually happens.
             "reasonable_scene": human_entry.get("reasonable_scene") if human_entry is not None else None,
+            "vocab": vocab,
             "scene_graph": scene_graph,
         }
     )
@@ -524,7 +553,7 @@ def api_save_image(image_id: str, field: str):
         region = region_of(cx, cy, w, h)
         detected.append(DetectedObject(obj_id=obj_id, bbox=bbox, properties=properties, region=region))
 
-    scene_graph = to_graph_dict(detected)
+    scene_graph = to_graph_dict(detected, STATE["domain"])
     # Same field names as PerceptionResult (common/types.py) for everything through
     # number_of_objects -- id, prompt_field, image_path, prompt, instantiated_rule, status,
     # number_of_objects, scene_graph -- so the two files are structurally identical
@@ -540,6 +569,7 @@ def api_save_image(image_id: str, field: str):
         "instantiated_rule": item.record.instantiated_rule,
         "status": item.record.status,
         "number_of_objects": len(detected),
+        **({"object_list": item.record.object_list} if item.record.object_list else {}),
         "scene_graph": scene_graph,
         # Human-only judgment call ("is this a reasonable/sensible generated scene at
         # all"), no automated-perception equivalent. The client always sends its
@@ -670,9 +700,7 @@ def api_browse_file():
     ]
     images.sort(key=lambda r: (int(r["id"]) if r["id"].isdigit() else r["id"], r["field"]))
     domain = data.get("domain", "clevr")
-    domain_module = load_domain(domain)
-    vocab = {k: v for k, v in domain_module.PROPERTIES.items() if k != "size"}  # see _domain_vocab above
-    return jsonify({"domain": domain, "vocab": vocab, "images": images})
+    return jsonify({"domain": domain, "vocab": _image_vocab(domain, None), "images": images})
 
 
 @app.route("/api/browse/image", methods=["GET"])
@@ -681,16 +709,19 @@ def api_browse_get_image():
     if path is None:
         return jsonify({"error": "unknown file"}), 404
     image_id, field = request.args.get("id", ""), request.args.get("field", "")
-    entry = _find_browse_entry(_load_browse_file(path), image_id, field)
+    data = _load_browse_file(path)
+    entry = _find_browse_entry(data, image_id, field)
     if entry is None:
         return jsonify({"error": "unknown id/field"}), 404
     w, h = _image_size(_browse_image_path(path, image_id, field))
+    vocab = _image_vocab(data.get("domain", "clevr"), entry.get("object_list"))
     return jsonify(
         {
             "image_width": w,
             "image_height": h,
             "reasonable_scene": entry.get("reasonable_scene"),
-            "scene_graph": entry["scene_graph"],
+            "vocab": vocab,
+            "scene_graph": _with_unknowns(entry["scene_graph"], vocab),
         }
     )
 
@@ -731,7 +762,7 @@ def api_browse_save_image():
         region = region_of(cx, cy, w, h)
         detected.append(DetectedObject(obj_id=obj_id, bbox=bbox, properties=properties, region=region))
 
-    entry["scene_graph"] = to_graph_dict(detected)
+    entry["scene_graph"] = to_graph_dict(detected, data.get("domain", "clevr"))
     entry["number_of_objects"] = len(detected)
     entry["reasonable_scene"] = body.get("reasonable_scene")
     entry["annotated_at"] = time.strftime("%Y-%m-%dT%H:%M:%S")

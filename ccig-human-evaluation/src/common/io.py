@@ -65,6 +65,7 @@ def load_prompt_records(prompts_file: str | Path) -> dict[str, PromptRecord]:
                 asp_template_file=_flatten(rec["asp_template_file"]),
                 status=rec["status"],
                 number_of_objects=rec["number_of_objects"],
+                object_list=rec.get("object_list"),
             )
     return records
 

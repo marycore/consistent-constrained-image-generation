@@ -80,12 +80,14 @@ class PerceptionResult:
     instantiated_rule: str
     dataset_status: str
     score:int
-    conf_score:float
     objects: list|None
     scene_graph: dict[str, Any] | None
     clingo_program: str | None
     success: bool
     error: str | None
+    # Only with top-p: the product of the confidences of the scene's property values. It is the
+    # weight of this result when the results of one image are averaged.
+    scene_probability: float | None = None
 
     def to_json(self) -> dict[str, Any]:
         return asdict(self)

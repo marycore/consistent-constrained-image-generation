@@ -6,6 +6,8 @@ from typing import Any
 import matplotlib.pyplot as plt
 import numpy as np
 
+from .metric_alignment import SCORE_THRESHOLD, average_scenes
+
 
 def _point_biserial_correlation(
     cosine_scores: np.ndarray,
@@ -1156,6 +1158,11 @@ def compute_human_perception_alignment(
     Perception:
         score = 1 -> correct/aligned
         score = 0 -> incorrect/not aligned
+        With top-p, score is the weighted average over the scenes of the image, 0 to 1.
+
+    score is used as it is for the means, the correlation, and the ROC curve. The metrics that
+    need a yes/no answer (agreement, confusion matrix, precision, recall, F1) use
+    score >= SCORE_THRESHOLD.
 
     Object-level perception accuracy:
         The perceived object list must have the same number of objects
@@ -1201,6 +1208,9 @@ def compute_human_perception_alignment(
     """
 
     roc_plot_path = Path(roc_plot_path)
+    # Perception results are now a list per image. average_scenes gives one result per image again,
+    # and leaves older files as they are.
+    perception_res = {**perception_res, "results": average_scenes(perception_res["results"])}
 
     # ==================================================================
     # Human results lookup
@@ -1264,7 +1274,8 @@ def compute_human_perception_alignment(
         perception_by_key[
             (result_id, prompt_field)
         ] = {
-            "score": int(perception_score),
+            "score": int(perception_score >= SCORE_THRESHOLD),
+            "ranking_score": float(perception_score),
             "objects": _get_objects(result),
         }
 
@@ -1273,7 +1284,7 @@ def compute_human_perception_alignment(
     # ==================================================================
 
     matched: list[
-        tuple[int, int, bool]
+        tuple[int, int, bool, float]
     ] = []
 
     for key, human_result in human_by_key.items():
@@ -1303,6 +1314,7 @@ def compute_human_perception_alignment(
                 perception_score,
                 human_score,
                 perception_correct,
+                perception_result["ranking_score"],
             )
         )
 
@@ -1344,6 +1356,11 @@ def compute_human_perception_alignment(
             dtype=int,
         )
 
+        ranking_scores = np.asarray(
+            [pair[3] for pair in matched],
+            dtype=float,
+        )
+
         human_scores = np.asarray(
             [pair[1] for pair in matched],
             dtype=int,
@@ -1354,14 +1371,14 @@ def compute_human_perception_alignment(
         # --------------------------------------------------------------
 
         mean_perception_score = float(
-            np.mean(perception_scores)
+            np.mean(ranking_scores)
         )
 
         # --------------------------------------------------------------
         # Mean perception score for human=0
         # --------------------------------------------------------------
 
-        perception_human_0 = perception_scores[
+        perception_human_0 = ranking_scores[
             human_scores == 0
         ]
 
@@ -1375,7 +1392,7 @@ def compute_human_perception_alignment(
         # Mean perception score for human=1
         # --------------------------------------------------------------
 
-        perception_human_1 = perception_scores[
+        perception_human_1 = ranking_scores[
             human_scores == 1
         ]
 
@@ -1416,7 +1433,7 @@ def compute_human_perception_alignment(
 
         point_biserial = (
             _point_biserial_correlation(
-                perception_scores.astype(float),
+                ranking_scores,
                 human_scores,
             )
         )
@@ -1426,7 +1443,7 @@ def compute_human_perception_alignment(
         # --------------------------------------------------------------
 
         _, _, roc_auc = _roc_curve_and_auc(
-            perception_scores.astype(float),
+            ranking_scores,
             human_scores,
         )
 
@@ -1641,7 +1658,7 @@ def compute_human_perception_alignment(
     if matched:
 
         perception_scores = np.asarray(
-            [pair[0] for pair in matched],
+            [pair[3] for pair in matched],
             dtype=float,
         )
 
@@ -1735,9 +1752,10 @@ def compute_human_perception_alignment(
             "field": "score",
             "range": [0, 1],
             "interpretation": (
-                "1 = perception model judged the "
-                "text-image pair aligned; "
-                "0 = not aligned."
+                "Used for the means, point_biserial, and roc_auc. "
+                "With top-p it is the weighted average over the scenes. "
+                f"The other metrics use score >= {SCORE_THRESHOLD}: 1 = perception "
+                "model judged the text-image pair aligned; 0 = not aligned."
             ),
         },
 

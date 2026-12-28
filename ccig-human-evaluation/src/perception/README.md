@@ -11,7 +11,14 @@ on all images" button (not a standalone CLI -- there is no `src/run.py` here). I
 loops over matched `(image, PromptRecord)` pairs and calls `_perceive_scene()` once
 per image.
 
-## Pipeline, in order
+## COCO
+
+COCO does not use the steps below. `coco.py` runs `ccig-evaluation`'s COCO perception
+(Grounding DINO or OWLv2, then CLIP for shape, color, material and pattern), so both
+pipelines give the same objects. CLIP chooses the shape among the 10 objects of the prompt.
+A blank white image gives no objects. Relations are left/right/above/below, from the box centers.
+
+## Pipeline, in order (CLEVR)
 
 ```
 run_perception()                                        run.py
@@ -45,8 +52,6 @@ run_perception()                                        run.py
         │             -> material ("size" deliberately
         │             excluded -- never shown, classified,
         │             or saved)
-        │      COCO:  color only (shape/category comes       (see attributes/README.md)
-        │             straight from the detector's label)
         │
         ├─ 4. REGION + RELATIONS (per box, then pairwise)   regions.py
         │      region_of(cx, cy, W, H)      -> "r0".."r3" quadrant
@@ -74,6 +79,7 @@ run_perception()                                        run.py
 | File | Role |
 |---|---|
 | `run.py` | Orchestrates the whole pipeline per image and writes `PerceptionResult`s. |
+| `coco.py` | COCO perception, loaded from `ccig-evaluation`. |
 | `detectors/` | Step 1 — open-vocabulary bounding boxes for the domain's class prompts. See `detectors/README.md`. |
 | `crop.py` | Step 2 — crop + neutralize a bbox's region out of the full image before classification. |
 | `attributes/` | Step 3 — one CLIP zero-shot classifier per property, built once per run. See `attributes/README.md`. |

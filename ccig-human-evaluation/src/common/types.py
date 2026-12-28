@@ -18,6 +18,7 @@ class PromptRecord:
     asp_template_file: str
     status: str  # "SAT" | "UNSAT", the ground-truth label for the *original* symbolic scene
     number_of_objects: int
+    object_list: list[str] | None = None
 
 
 @dataclass

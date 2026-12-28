@@ -45,6 +45,12 @@ def main() -> None:
     parser.add_argument("--geneval-models", default=None, help="COCO: folder with GenEval's detector weights")
     parser.add_argument("--all-object-types", action="store_true",
                         help="COCO with Grounding DINO: choose the type among all object types, not only the 10 in the prompt")
+    # --top-p turns on several values per property, and so several scenes per image. The other two
+    # options only matter with it: how much probability to cover, and how many scenes to keep.
+    parser.add_argument("--top-p", action="store_true",
+                        help="Keep several likely values per property and evaluate every possible scene")
+    parser.add_argument("--top-p-value", type=float, default=0.9, help="With --top-p: probability to cover, 0 to 1")
+    parser.add_argument("--max-scenes", type=int, default=50, help="With --top-p: most likely scenes to keep per image")
     parser.add_argument("--device", default=None, help="'cuda' or 'cpu'; default: auto-detect")
     
     #human_eval
@@ -62,6 +68,10 @@ def main() -> None:
 
     
     args = parser.parse_args()
+    if not 0 < args.top_p_value <= 1:
+        parser.error("--top-p-value must be above 0 and at most 1")
+    if args.max_scenes < 1:
+        parser.error("--max-scenes must be at least 1")
     items = match_images_to_prompts(args.images_dir, args.prompts_file)
     if args.limit is not None:
         items = items[: args.limit]
@@ -89,15 +99,21 @@ def main() -> None:
     if "perception" in args.method:
         from src.perception.run import run_perception
 
+        # The top-p results have their own file name, so that they do not overwrite the results of a
+        # run without top-p in the same folder.
+        results_name = "results-gen-top-p.json" if args.top_p else "results-gen.json"
         run_perception(
             items,
             args.domain,
             args.detector,
             args.attribute_classifier,
             args.device,
-            out_dir / "perception" / "results-gen.json", args.manifest,
+            out_dir / "perception" / results_name, args.manifest,
             args.geneval_models,
             use_object_list=not args.all_object_types,
+            top_p=args.top_p,
+            top_p_value=args.top_p_value,
+            max_scenes=args.max_scenes,
         )
 
     if "soft-tifa" in args.method:

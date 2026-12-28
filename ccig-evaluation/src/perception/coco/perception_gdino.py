@@ -40,12 +40,39 @@ def _classify_object_properties(
     }
 
 
+# Same views as _classify_object_properties, but each property gets a list of (value, confidence)
+# pairs: the top-p values. Color, material and pattern are asked separately for each possible
+# shape, so each of them is a dictionary: shape -> list of pairs.
+def _classify_object_properties_top_p(
+    views: dict[str, Image.Image],
+    classifiers: dict,
+    object_list: list[str] | None,
+    p: float,
+) -> dict:
+    tight_medium = [views["tight"], views["medium"]]
+    shapes = classifiers["shape"].classify_ensemble(tight_medium, labels=object_list, top_p=p)
+
+    def per_shape(prop: str, images: list[Image.Image]) -> dict[str, list[tuple[str, float]]]:
+        return {shape: classifiers[prop].classify_ensemble(images, context=shape, top_p=p) for shape, _ in shapes}
+
+    return {
+        "shape": shapes,
+        "color": per_shape("color", [*tight_medium, views["wide"]]),
+        "material": per_shape("material", tight_medium),
+        "pattern": per_shape("pattern", tight_medium),
+    }
+
+
+# top_p is a flag: false gives one (value, confidence) pair per property, as before. If it is true,
+# each property has the list of values that together reach the probability top_p_value.
 def _perceive_scene(
     image,
     domain_module,
     detector,
     classifiers: dict,
     object_list: list[str] | None = None,
+    top_p: bool = False,
+    top_p_value: float = 0.9,
 ) -> list[DetectedObject]:
 
     # Search for all types, so that an object that is not on the prompt's list is still found and counted.
@@ -60,11 +87,14 @@ def _perceive_scene(
         # Generate multiple representations of the detected object.
         views = make_object_views(image, bbox)
 
-        properties = _classify_object_properties(
-            views,
-            classifiers,
-            object_list,
-        )
+        if top_p:
+            properties = _classify_object_properties_top_p(views, classifiers, object_list, top_p_value)
+        else:
+            properties = _classify_object_properties(
+                views,
+                classifiers,
+                object_list,
+            )
 
         cx, cy = bbox_center(bbox)
         region = region_of(
@@ -97,5 +127,6 @@ class CocoPerception:
         self._detector = build_detector(detector_name, device=device)
         self._classifiers = _build_property_classifiers(self._domain_module, attribute_classifier, device)
 
-    def perceive_scene(self, image, image_path, object_list=None) -> list[DetectedObject]:
-        return _perceive_scene(image, self._domain_module, self._detector, self._classifiers, object_list)
+    def perceive_scene(self, image, image_path, object_list=None, top_p=False, top_p_value=0.9) -> list[DetectedObject]:
+        return _perceive_scene(
+            image, self._domain_module, self._detector, self._classifiers, object_list, top_p, top_p_value)

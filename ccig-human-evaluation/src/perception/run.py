@@ -7,6 +7,7 @@ from ..common.dataset_gen import load_domain
 from ..common.io import write_json
 from ..common.types import MatchedItem, PerceptionResult
 from .attributes.registry import build_attribute_classifier
+from .coco import CocoPerception
 from .crop import crop_and_neutralize
 from .detectors.registry import build_detector
 from .regions import bbox_center, region_of
@@ -14,51 +15,37 @@ from .scene_graph import to_graph_dict
 from .types import DetectedObject
 
 
-def _build_property_classifiers(domain_module, domain: str, attribute_classifier: str, device: str | None) -> dict:
+def _build_property_classifiers(domain_module, attribute_classifier: str, device: str | None) -> dict:
     """One classifier instance per property, built once per run (not per object --
     reloading a CLIP checkpoint per crop would be prohibitively slow). Properties
     come from domain_module.PROPERTIES, never hardcoded, so this generalizes to
     whatever properties a domain defines -- except "size", deliberately excluded:
     neither shown, classified, nor saved (see _classify_object_properties)."""
-    if domain == "clevr":
-        properties = ["shape", "color", "material"]
-    else:  # coco: category comes from the detector label itself, only color is classified
-        properties = ["color"]
+    properties = ["shape", "color", "material"]
     return {
         prop: build_attribute_classifier(attribute_classifier, prop, domain_module.PROPERTIES[prop], device)
         for prop in properties
     }
 
 
-def _classify_object_properties(domain: str, crop, classifiers: dict) -> dict[str, str]:
-    """Classification order: shape first (CLEVR only, color's prompt is
-    shape-conditioned, see attributes/README.md), then color, then the rest
-    independently. "size" is deliberately never classified or included here --
-    it's excluded from both automated- and human-perception, per user request."""
-    properties: dict[str, str] = {}
-    if domain == "clevr":
-        predicted_shape, _ = classifiers["shape"].classify(crop)
-        properties["shape"] = predicted_shape
-        predicted_color, _ = classifiers["color"].classify(crop, context=predicted_shape)
-        properties["color"] = predicted_color
-        predicted_material, _ = classifiers["material"].classify(crop)
-        properties["material"] = predicted_material
-    else:
-        predicted_color, _ = classifiers["color"].classify(crop)
-        properties["color"] = predicted_color
-    return properties
+def _classify_object_properties(crop, classifiers: dict) -> dict[str, str]:
+    """Classification order: shape first (color's prompt is shape-conditioned, see
+    attributes/README.md), then color, then material. "size" is deliberately never
+    classified or included here -- it's excluded from both automated- and
+    human-perception, per user request."""
+    predicted_shape, _ = classifiers["shape"].classify(crop)
+    predicted_color, _ = classifiers["color"].classify(crop, context=predicted_shape)
+    predicted_material, _ = classifiers["material"].classify(crop)
+    return {"shape": predicted_shape, "color": predicted_color, "material": predicted_material}
 
 
-def _perceive_scene(image, domain: str, domain_module, detector, classifiers: dict) -> list[DetectedObject]:
-    class_prompts = domain_module.PROPERTIES["shape"]  # CLEVR: cube/sphere/cylinder; COCO: bicycle/suitcase/chair
-    boxes = detector.detect(image, class_prompts)
+def _perceive_scene(image, domain_module, detector, classifiers: dict) -> list[DetectedObject]:
+    boxes = detector.detect(image, domain_module.PROPERTIES["shape"])
 
     objects: list[DetectedObject] = []
     for obj_id, bbox in enumerate(boxes):
         crop = crop_and_neutralize(image, bbox)
-        properties = _classify_object_properties(domain, crop, classifiers)
-        if domain == "coco":
-            properties["shape"] = bbox.label  # detector's matched class prompt *is* the category
+        properties = _classify_object_properties(crop, classifiers)
         cx, cy = bbox_center(bbox)
         region = region_of(cx, cy, image.width, image.height)
         objects.append(DetectedObject(obj_id=obj_id, bbox=bbox, properties=properties, region=region))
@@ -119,12 +106,16 @@ def run_perception(
     # immediately skip everything.
     detector = None
     classifiers = None
+    coco_perception = None
 
     def _ensure_models() -> None:
-        nonlocal detector, classifiers
-        if detector is None:
+        nonlocal detector, classifiers, coco_perception
+        if domain == "coco":
+            if coco_perception is None:
+                coco_perception = CocoPerception(detector_name, attribute_classifier, device)
+        elif detector is None:
             detector = build_detector(detector_name, device=device)
-            classifiers = _build_property_classifiers(domain_module, domain, attribute_classifier, device)
+            classifiers = _build_property_classifiers(domain_module, attribute_classifier, device)
 
     results: list[dict] = []
     for item in items:
@@ -136,7 +127,10 @@ def run_perception(
             try:
                 _ensure_models()
                 image = Image.open(item.image_path).convert("RGB")
-                objects = _perceive_scene(image, domain, domain_module, detector, classifiers)
+                if domain == "coco":
+                    objects = coco_perception.perceive_scene(image, item.image_path, item.record.object_list)
+                else:
+                    objects = _perceive_scene(image, domain_module, detector, classifiers)
 
                 results.append(
                     PerceptionResult(
@@ -147,7 +141,7 @@ def run_perception(
                         instantiated_rule=item.record.instantiated_rule,
                         status=item.record.status,
                         number_of_objects=len(objects),
-                        scene_graph=to_graph_dict(objects),
+                        scene_graph=to_graph_dict(objects, domain),
                         success=True,
                         error=None,
                     ).to_json()

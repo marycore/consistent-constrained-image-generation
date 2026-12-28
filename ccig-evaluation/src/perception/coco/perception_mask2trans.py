@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 from ...common.dataset_gen import load_domain
 from ..regions import bbox_center, region_of
+from ..top_p import nucleus
 from ..types import BBox, DetectedObject
 from .attributes.clip_zero_shot import _PROMPT_TEMPLATES, as_words
 from .geneval import evaluate_images as geneval
@@ -73,7 +74,9 @@ class CocoPerception:
         if unknown:
             raise ValueError(f"GenEval's detector does not know: {sorted(unknown)}")
 
-    def _classify(self, image, found, classname: str, prop: str) -> list[tuple[str, float]]:
+    # all_confidences returns every value with its probability, for each object. The top-p mode needs
+    # it, because it chooses several values per object instead of only the best one.
+    def _classify(self, image, found, classname: str, prop: str, all_confidences: bool = False) -> list:
         """(value, confidence) of one property for each object. Works like geneval.color_classification,
         with the phrases of the Grounding DINO pipeline."""
         import torch
@@ -87,10 +90,15 @@ class CocoPerception:
         with torch.no_grad():
             logits, _ = geneval.zsc.run_classification(
                 geneval.clip_model, self._text_features[classname, prop], crops, geneval.DEVICE)
+        if all_confidences:
+            return [list(zip(values, row)) for row in logits.softmax(1).tolist()]
         confidences, indices = logits.softmax(1).max(1)
         return [(values[i], c) for i, c in zip(indices.tolist(), confidences.tolist())]
 
-    def perceive_scene(self, image, image_path, object_list=None) -> list[DetectedObject]:
+    # top_p is a flag: false gives one (value, confidence) pair per property, as before. If it is
+    # true, color, material and pattern have the list of values that together reach top_p_value.
+    # The shape comes from the detector, so its list always has one value with confidence 1.
+    def perceive_scene(self, image, image_path, object_list=None, top_p=False, top_p_value=0.9) -> list[DetectedObject]:
         # object_list is not used: the detector gives the type.
         # GenEval opens the file itself.
         image, detected = geneval.detect_objects(str(image_path), _METADATA)
@@ -98,9 +106,16 @@ class CocoPerception:
         for classname, found in detected.items():
             if classname not in self._objects:
                 continue
-            colors = geneval.color_classification(image, found, classname, with_confidence=True)
-            materials = self._classify(image, found, classname, "material")
-            patterns = self._classify(image, found, classname, "pattern")
+            shape = (self._objects[classname], 1.0)
+            colors = geneval.color_classification(
+                image, found, classname, with_confidence=True, all_confidences=top_p)
+            materials = self._classify(image, found, classname, "material", all_confidences=top_p)
+            patterns = self._classify(image, found, classname, "pattern", all_confidences=top_p)
+            if top_p:
+                shape = [shape]
+                colors, materials, patterns = (
+                    [nucleus(pairs, top_p_value) for pairs in objects_pairs]
+                    for objects_pairs in (colors, materials, patterns))
             for (box, _mask), color, material, pattern in zip(found, colors, materials, patterns):
                 bbox = BBox(*(float(v) for v in box[:4]), classname, float(box[4]))
                 objects.append(DetectedObject(
@@ -108,7 +123,7 @@ class CocoPerception:
                     bbox=bbox,
                     # (value, confidence) pairs. The type comes from the detector, whose confidence
                     # is already bbox.score, so it is not counted a second time here.
-                    properties={"shape": (self._objects[classname], 1.0), "color": color,
+                    properties={"shape": shape, "color": color,
                                 "material": material, "pattern": pattern},
                     region=region_of(*bbox_center(bbox), image.width, image.height),
                 ))

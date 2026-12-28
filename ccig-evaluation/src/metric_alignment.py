@@ -1663,6 +1663,29 @@ def _get_objects(
     return []
 
 
+# An average perception score of at least this counts as a yes.
+SCORE_THRESHOLD = 0.5
+
+
+# Perception results are a list of results per image: one, or one per possible scene with top-p.
+# This gives one result per image: score is the average weighted by scene_probability, from 0 to 1,
+# and the objects are those of the most likely scene. Metrics that need a yes/no answer compare
+# score with SCORE_THRESHOLD. Older files, with one plain result per image, also work.
+def average_scenes(results: list) -> list[dict[str, Any]]:
+    averaged = []
+    for scenes in results:
+        if isinstance(scenes, dict):
+            scenes = [scenes]
+        best = dict(scenes[0])
+        if len(scenes) > 1:
+            weights = [scene["scene_probability"] for scene in scenes]
+            if sum(weights) == 0:
+                weights = [1.0] * len(scenes)
+            best["score"] = sum(w * scene["score"] for w, scene in zip(weights, scenes)) / sum(weights)
+        averaged.append(best)
+    return averaged
+
+
 def compute_human_perception_alignment(
     human_res: dict[str, Any],
     perception_res: dict[str, Any],
@@ -1678,12 +1701,11 @@ def compute_human_perception_alignment(
     Perception:
         score = 1 -> correct/aligned
         score = 0 -> incorrect/not aligned
-        conf_score = score adjusted by the confidence of perception, 0 to 1
+        With top-p, score is the weighted average over the scenes of the image, 0 to 1.
 
-    conf_score is used for the means, the correlation, and the ROC curve. The metrics that need
-    a yes/no answer (agreement, confusion matrix, precision, recall, F1) use score. Results made
-    before conf_score existed use score for everything; "perception_score" in the output says
-    which one was used.
+    score is used as it is for the means, the correlation, and the ROC curve. The metrics that
+    need a yes/no answer (agreement, confusion matrix, precision, recall, F1) use
+    score >= SCORE_THRESHOLD.
 
     Metrics:
         - Mean perception score
@@ -1714,6 +1736,7 @@ def compute_human_perception_alignment(
     """
 
     roc_plot_path = Path(roc_plot_path)
+    perception_res = {**perception_res, "results": average_scenes(perception_res["results"])}
 
     # ==================================================================
     # Human results lookup
@@ -1755,16 +1778,6 @@ def compute_human_perception_alignment(
         int,
     ] = {}
 
-    # One choice for the whole file, so the two kinds of score are never mixed.
-    use_conf_score = all(
-        result.get("conf_score") is not None
-        for result in perception_res["results"]
-        if result.get("score") is not None
-    )
-    ranking_field = "conf_score" if use_conf_score else "score"
-    if not use_conf_score:
-        print("Perception results without conf_score: using score instead.")
-
     for result in perception_res["results"]:
 
         result_id = int(
@@ -1787,8 +1800,8 @@ def compute_human_perception_alignment(
         perception_by_key[
             (result_id, prompt_field)
         ] = {
-            "score": int(perception_score),
-            "ranking_score": float(result[ranking_field]),
+            "score": int(perception_score >= SCORE_THRESHOLD),
+            "ranking_score": float(perception_score),
             "objects": _get_objects(result),
         }
 
@@ -1876,7 +1889,7 @@ def compute_human_perception_alignment(
         )
 
         # --------------------------------------------------------------
-        # Mean perception score (conf_score if available)
+        # Mean perception score
         # --------------------------------------------------------------
 
         mean_perception_score = float(
@@ -1954,8 +1967,8 @@ def compute_human_perception_alignment(
         # --------------------------------------------------------------
         # ROC-AUC
         #
-        # Based on conf_score if available. With the binary score, the
-        # curve has only one point between the corners.
+        # Without top-p every score is 0 or 1, and the curve has only
+        # one point between the corners.
         # --------------------------------------------------------------
 
         _, _, roc_auc = _roc_curve_and_auc(
@@ -2276,12 +2289,13 @@ def compute_human_perception_alignment(
         "metric": ("perception_score_vs_human_score"),
 
         "perception_score": {
-            "field": ranking_field,
+            "field": "score",
             "range": [0, 1],
             "interpretation": (
                 "Used for the means, point_biserial, and roc_auc. "
-                "The other metrics use score: 1 = perception model "
-                "judged the text-image pair aligned; 0 = not aligned."
+                "With top-p it is the weighted average over the scenes. "
+                f"The other metrics use score >= {SCORE_THRESHOLD}: 1 = perception "
+                "model judged the text-image pair aligned; 0 = not aligned."
             ),
         },
 

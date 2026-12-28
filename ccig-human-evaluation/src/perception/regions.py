@@ -51,3 +51,16 @@ def pairwise_relations(regions: dict[int, str]) -> list[tuple[int, int, str]]:
                 relations.append((id_b, id_a, "front"))
                 relations.append((id_a, id_b, "behind"))
     return relations
+
+
+def pairwise_relations_coco(boxes: dict[int, BBox]) -> list[tuple[int, int, str]]:
+    """Same rule as ccig-evaluation's coco/relations.py: compares the box centers."""
+    centers = {obj_id: bbox_center(bbox) for obj_id, bbox in boxes.items()}
+    relations: list[tuple[int, int, str]] = []
+    for id_a, (ax, ay) in centers.items():
+        for id_b, (bx, by) in centers.items():
+            if ax < bx:
+                relations += [(id_a, id_b, "left"), (id_b, id_a, "right")]
+            if ay < by:
+                relations += [(id_a, id_b, "above"), (id_b, id_a, "below")]
+    return relations

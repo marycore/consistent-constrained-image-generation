@@ -150,6 +150,7 @@ async function loadImage(id, field) {
   state.reasonableSceneRecorded = data.reasonable_scene !== null && data.reasonable_scene !== undefined;
   renderReasonableToggle();
 
+  state.vocab = data.vocab;
   state.natural = { w: data.image_width, h: data.image_height };
   state.objects = objectsDictToArray(data.scene_graph.objects || {});
   state.selected = -1;

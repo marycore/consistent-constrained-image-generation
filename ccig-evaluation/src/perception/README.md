@@ -104,23 +104,26 @@ run_perception()                                        run.py
 ## Scores
 
 - **`score`**: 1 if the image has the right number of objects and satisfies the constraint, otherwise 0.
-- **`conf_score`**: `score` adjusted by how sure perception is:
 
-```
-conf_score = reliability              if score = 1
-conf_score = lam * (1 - reliability)  if score = 0
-```
+### Several scenes per image (`--top-p`)
 
-- **`reliability`** (0 to 1) is the geometric mean of all confidences in the image: the box and every
-  property of every detected object. With n confidences: `(c1 * c2 * ... * cn) ^ (1/n)`.
-- **`lam`** (0.5, set in `run.py`) is the credit an image can get when perception says it does not match
-  but is unsure, because perception may be wrong.
+Without `--top-p`, each property has only its most likely value. With `--top-p`, it keeps the most likely
+values until their probabilities add up to `--top-p-value` (default 0.9), for example red 0.60 and orange
+0.33. Every combination of the values of all objects is a possible scene with its own `score`.
+Only the `--max-scenes` (default 50) most likely scenes are kept.
 
-Example with `reliability` = 0.9: a matching image gets 0.9, a non-matching one 0.5 * 0.1 = 0.05.
+- CLIP is asked about the color of each possible shape separately, because its answer depends on the shape
+  (COCO: also material and pattern).
+- `scene_probability` is the product of the confidences of the scene's property values. The analysis uses it
+  as the weight when it averages the scenes of an image. The average `score` (0 to 1) is used for
+  the means, the correlation and the ROC curve; metrics that need a yes/no answer use `score >= 0.5`.
+- The output file is `results-gen-top-p.json` instead of `results-gen.json`.
 
-The formula is not used in these cases:
+In both files, `results` has one list per image: with one result, or with one result per scene.
 
-| Case | `score` and `conf_score` |
+In these cases `score` is set without looking for objects:
+
+| Case | `score` |
 |---|---|
 | Image generation failed | 0 |
 | SAT prompt, blank white image | 0 |
@@ -133,6 +136,7 @@ The formula is not used in these cases:
 |---|---|
 | `run.py` | Orchestrates the whole pipeline per image; the only place that calls `solve()` and writes `PerceptionResult`s. |
 | `registry.py` | Picks the perception of the domain. |
+| `top_p.py` | Chooses the top-p values and builds the possible scenes (`--top-p`). |
 | `types.py` | `BBox` and `DetectedObject`. |
 | `regions.py` | Box center -> quadrant region. |
 | `scene_graph.py` | `build_scene_facts()` (ASP text for clingo) and `to_graph_dict()` (JSON for the output file). |

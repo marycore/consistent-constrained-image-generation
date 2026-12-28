@@ -79,10 +79,10 @@ CLIP is downloaded on the first run (about 0.9 GB). `--attribute-classifier` is 
 `<out-dir>/perception/results-gen.json`. Both models use this file name, so give each its own
 `--out-dir`; otherwise the second run overwrites the first. Add `--limit 5` for a quick test.
 
-Each image gets:
+`results` has one list per image, with one result in it. With `--top-p` there are several, one per possible
+scene, and the file is `results-gen-top-p.json`. See [Scores](../README.md#scores). Each result has:
 
 - `score`: 1 if the image has the right number of objects and satisfies the constraint, otherwise 0.
-- `conf_score`: `score` adjusted by how sure perception is. See [Scores](../README.md#scores).
 - `objects`: what was found. Properties are `[value, confidence]`. For Mask2Former the confidence of the
   type is always 1.0, because it is already in the `score` of the box.
 - `scene_graph`: objects and relations. Empty if the number of objects is wrong.

@@ -83,11 +83,32 @@ def _classify_object_properties(
 
     return properties
 
+
+# Same views and order as _classify_object_properties, but each property gets a list of
+# (value, confidence) pairs: the top-p values. The color is asked separately for each possible
+# shape, so "color" is a dictionary: shape -> list of pairs.
+def _classify_object_properties_top_p(views: dict[str, Image.Image], classifiers: dict, p: float) -> dict:
+    shapes = classifiers["shape"].classify_ensemble([views["tight"], views["medium"]], top_p=p)
+    return {
+        "shape": shapes,
+        "color": {
+            shape: classifiers["color"].classify_ensemble(
+                [views["tight"], views["medium"], views["wide"]], context=shape, top_p=p)
+            for shape, _ in shapes
+        },
+        "material": classifiers["material"].classify_ensemble([views["rgb"]], top_p=p),
+    }
+
+
+# top_p is a flag: false gives one (value, confidence) pair per property, as before. If it is true,
+# each property has the list of values that together reach the probability top_p_value.
 def _perceive_scene(
     image,
     domain_module,
     detector,
     classifiers: dict,
+    top_p: bool = False,
+    top_p_value: float = 0.9,
 ) -> list[DetectedObject]:
 
     
@@ -102,10 +123,13 @@ def _perceive_scene(
         # Generate multiple representations of the detected object.
         views = make_object_views(image, bbox)
 
-        properties = _classify_object_properties(
-            views,
-            classifiers,
-        )
+        if top_p:
+            properties = _classify_object_properties_top_p(views, classifiers, top_p_value)
+        else:
+            properties = _classify_object_properties(
+                views,
+                classifiers,
+            )
 
         cx, cy = bbox_center(bbox)
         region = region_of(
@@ -138,5 +162,6 @@ class ClevrPerception:
         self._detector = build_detector(detector_name, device=device)
         self._classifiers = _build_property_classifiers(self._domain_module, attribute_classifier, device)
 
-    def perceive_scene(self, image, image_path, object_list=None) -> list[DetectedObject]:
-        return _perceive_scene(image, self._domain_module, self._detector, self._classifiers)
+    def perceive_scene(self, image, image_path, object_list=None, top_p=False, top_p_value=0.9) -> list[DetectedObject]:
+        return _perceive_scene(
+            image, self._domain_module, self._detector, self._classifiers, top_p, top_p_value)

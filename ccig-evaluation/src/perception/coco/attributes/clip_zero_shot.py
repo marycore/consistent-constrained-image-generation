@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from PIL import Image
 
+from ...top_p import nucleus
 from .base import AttributeClassifier
 
 # The phrases CLIP compares with the image, per property. "{label}" is the candidate value.
@@ -208,7 +209,8 @@ class ClipZeroShotAttribute(AttributeClassifier):
         images: Sequence[Image.Image],
         context: str | None = None,
         labels: list[str] | None = None,
-    ) -> tuple[str, float]:
+        top_p: float | None = None,
+    ) -> tuple[str, float] | list[tuple[str, float]]:
         """
         Classify multiple views/crops of the same object.
 
@@ -258,6 +260,11 @@ class ClipZeroShotAttribute(AttributeClassifier):
 
         # Convert final scores into probabilities.
         probs = torch.softmax(mean_logits, dim=-1)
+
+        # With top_p, return the most likely values whose probabilities add up to top_p, as a list
+        # of (value, confidence) pairs. Without it, only the best pair is returned, as before.
+        if top_p is not None:
+            return nucleus(list(zip((labels or self.labels), probs.tolist())), top_p)
 
         best_idx = int(probs.argmax())
 

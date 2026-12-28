@@ -5,9 +5,12 @@ images. It lets a human's labels be compared against `ccig-evaluation`'s
 automated perception pipeline, so you can measure how accurate that pipeline
 actually is, image by image.
 
-For each image you draw a bounding box per object and pick its
-shape/color/material from a fixed vocabulary; region and left/right/
-front/behind relations are computed automatically from the boxes. If
+For each image you draw a bounding box per object and pick its properties:
+shape, color and material, plus pattern for COCO. For COCO, the shape list holds
+only the 10 objects named in that image's prompt (`object_list`). Every list also
+has `Unknown`; a perception value that is not on the image's list is shown as
+`Unknown` (the auto-perception file keeps the original value). Region and relations
+(left/right/front/behind for CLEVR, left/right/above/below for COCO) are computed automatically from the boxes. If
 perception has already run on the batch, its (imperfect) detections
 pre-populate the boxes so you're correcting, not starting from scratch.
 
@@ -20,6 +23,10 @@ pip install -r requirements.txt
 # only needed to run the "Run perception on all images" button:
 pip install torch "transformers>=4.46" accelerate scipy
 ```
+
+For COCO, that button runs the perception of `ccig-evaluation` (Grounding DINO + CLIP, all
+four properties), so `ccig-evaluation` must be next to this folder. Choose domain `coco` on the
+setup page; the detector then switches to `grounding-dino`. A GPU is strongly recommended.
 
 ## Running it
 

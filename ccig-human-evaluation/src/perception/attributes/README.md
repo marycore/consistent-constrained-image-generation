@@ -20,11 +20,7 @@ size — whichever properties the active domain defines, see `common/dataset_gen
 For CLEVR: **shape first** (`classify(crop)`, no context), then **color** with
 `context=predicted_shape` (`"a photo of a red cube"` is a stronger zero-shot query
 than `"a photo of a red object"`), then **material** and **size** independently.
-For COCO: category comes directly from the detector's matched label — only
-**color** is classified (no material/size/shape classifiers; COCO's domain module
-doesn't define those properties).
+COCO does not use this folder: its classifiers are in `ccig-evaluation` (see `../coco.py`).
 
-Labels for every classifier come straight from `domain_clevr.PROPERTIES` /
-`domain_coco.PROPERTIES` (imported live via `common/dataset_gen.py`), never re-typed
-— this is what keeps CLEVR's 8 colors (incl. gray) vs. COCO's 7 (no gray) correct
-automatically, and keeps the label set in sync if the domain module changes.
+Labels come straight from `domain_clevr.PROPERTIES` (imported live via
+`common/dataset_gen.py`), never re-typed, so they stay in sync if the domain module changes.

@@ -116,7 +116,9 @@ class ImageCrops(torch.utils.data.Dataset):
 
 
 # CCIG: with_confidence also returns the probability of each color.
-def color_classification(image, bboxes, classname, with_confidence=False):
+# all_confidences returns every color with its probability, for each object. The top-p mode needs it,
+# because it chooses several colors per object instead of only the best one.
+def color_classification(image, bboxes, classname, with_confidence=False, all_confidences=False):
     if classname not in COLOR_CLASSIFIERS:
         COLOR_CLASSIFIERS[classname] = zsc.zero_shot_classifier(
             clip_model, tokenizer, COLORS,
@@ -134,6 +136,8 @@ def color_classification(image, bboxes, classname, with_confidence=False):
     )
     with torch.no_grad():
         pred, _ = zsc.run_classification(clip_model, clf, dataloader, DEVICE)
+        if all_confidences:
+            return [list(zip(COLORS, row)) for row in pred.softmax(1).tolist()]
         if with_confidence:
             confidences, indices = pred.softmax(1).max(1)
             return [(COLORS[i], c) for i, c in zip(indices.tolist(), confidences.tolist())]
